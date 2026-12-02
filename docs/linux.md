@@ -43,7 +43,7 @@ sudo dnf --setopt=localpkg_gpgcheck=1 install "./peertty.$(uname -m).rpm"
 
 1. 请被控方运行 PeerTTY，选 `2` 并把邀请私发给你。粘贴邀请并回车，或输入 `/paste` 读取剪贴板。收到文件时选 `1` 并输入文件路径。
 2. 输入单独收到的一次性配对码，核对被控设备名，回车采用邀请中的账号。进入回执页后，输入 `c` 再按回车，看到“已复制到系统剪贴板”就切到同一私聊，按 `Ctrl+V` 粘贴发送。与对方核对本次会话指纹。对方输入 `y` 批准后，直连成功即打开 SSH。要使用已有 SSH 凭据，可在账号栏输入 `/ssh`。
-3. 在新窗口运行 `peertty link` 可同时打开多个终端，运行 `peertty cp` / `peertty sftp` 可传输文件。输入 `exit` 关闭当前窗口。脚本可执行 `peertty link -- hostname`。
+3. 在新窗口运行 `peertty link` 可再开一个终端，运行 `peertty cp` / `peertty sftp` 可传输文件。输入 `exit` 关闭当前窗口。Agent 可用同一份授权查询远端服务并取回日志。[Agent 远程调试示例](usage.md#用-agent-远程调试)
 
 ## 允许对方控制这台 Linux 设备
 
