@@ -1,15 +1,15 @@
 Package: peertty
-Version: 0.6.4-1
+Version: 0.6.5-1
 Architecture: amd64
 Maintainer: PeerTTY Project <peertty@localhost>
-Installed-Size: 12984
+Installed-Size: 13212
 Priority: optional
 Section: net
-Filename: pool/main/p/peertty/peertty_0.6.4-1_amd64.deb
-Size: 5412300
-SHA512: 3e80ea9ad9091ab91e29eb8ba5de0c53d5f62637e84bfb2d3ccc9ed090442a29f40cdbe8741158f5f8b4cafbefd52d6b7dd5109db9b69129333901598d4d7187
-SHA256: 70aa7110116bfaad086d0d15d9cb7b2e2480ca72ea253d8d966440f4b6efff95
-SHA1: 888426de10aed10b241359a44fdc89690dc22bae
-MD5sum: fb046d1dabe35ea267189552a66a43b2
+Filename: pool/main/p/peertty/peertty_0.6.5-1_amd64.deb
+Size: 5510966
+SHA512: 6df3ad7dae7dfbe41f459144d34df37089ef6a60e62f2037d021d5c94fd10820894cc92d48c24ab8a9cd38a807c837c89fd506cb71a6fcd91d2924bdf00e86be
+SHA256: b5fa42c55bd219a620ef12660d46f5ef23d2774e5d4d4093a0f5dab22c4518c7
+SHA1: 898a2a352491f0c41b431a3935b1bb6d484a2e71
+MD5sum: e82711fca5619b15ac969883cad752d9
 Description: Peer-to-peer direct SSH terminal and file transfer with local approval.
 
