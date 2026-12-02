@@ -36,10 +36,13 @@ class Menu:
         self.process.stdin.write(("\n".join(lines) + "\n").encode())
         self.process.stdin.flush()
 
+    def unread(self):
+        return os.pread(self.log.fileno(), 256 * 1024, self.offset).decode(errors="replace")
+
     def expect(self, pattern, seconds=45):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            data = os.pread(self.log.fileno(), 256 * 1024, self.offset).decode(errors="replace")
+            data = self.unread()
             match = re.search(pattern, data)
             if match:
                 self.offset += len(data[:match.end()].encode())
@@ -182,7 +185,7 @@ def check_tcp_closed(listeners):
             raise RuntimeError(f"{role}: grant TCP listener {port} survived shutdown")
 
 
-def check_tcp_socket(operator, accepting_role, port):
+def check_tcp_socket(operator, accepting_role, port, expected=None):
     sockets = command(operator, "ss", "-Hnt", "state", "established")
     for row in sockets.splitlines():
         ends = []
@@ -190,8 +193,9 @@ def check_tcp_socket(operator, accepting_role, port):
             host, _, service = field.rpartition(":")
             ip = ipaddress.ip_address(host.strip("[]"))
             ends.append((str(getattr(ip, "ipv4_mapped", None) or ip), service))
-        if {ip for ip, _ in ends} == set(LAN.values()) and (LAN[accepting_role], port) in ends:
-            return
+        if ({ip for ip, _ in ends} == set(LAN.values()) and (LAN[accepting_role], port) in ends
+                and (expected is None or tuple(ends) == expected)):
+            return tuple(ends)
     raise RuntimeError(f"no established TCP socket matched the signed listener on {accepting_role}")
 
 
@@ -308,13 +312,21 @@ def wait_near_expiry(expires_ms, timers, window):
     raise RuntimeError("second SSH terminal exited before the grant deadline")
 
 
-def check_roaming(guest, windows, dirs, programs, offer, answer):
+def grant_snapshot(keys, offer, answer):
+    workers = {}
+    for r, ticket in (("device", offer), ("engineer", answer)):
+        port = command(r, "cat", keys[r] + ".active")
+        listener = command(r, "ss", "-Hnltp", "sport = :" + port)
+        owner = re.search(r"\bpid=(\d+)\b", listener)
+        if not owner:
+            raise RuntimeError(f"{r}: no worker owns the grant listener on port {port}")
+        workers[r] = (port, owner[1], command(r, "sha256sum", ticket).split()[0])
+    return workers
+
+
+def check_roaming(guest, windows, dirs, programs, offer, answer, processes, long_outage):
     roles = ("device", "engineer")
     keys = {r: f"{dirs[r]}/config/PeerTTY/device.key" for r in roles}
-
-    def leases():
-        return [(command(r, "cat", keys[r] + ".active"),
-                 command(r, "sha256sum", file).split()[0]) for r, file in zip(roles, (offer, answer))]
 
     def addresses(role):
         return [a["local"] for nic in json.loads(command(role, "ip", "-j", "-4", "addr"))
@@ -324,7 +336,7 @@ def check_roaming(guest, windows, dirs, programs, offer, answer):
         window.send("printf 'ROAM_PID=%s\\n' \"$$\"")
         return window.expect(r"\nROAM_PID=(\d+)\r?\n", 35)[1]
 
-    original = leases()
+    original = grant_snapshot(keys, offer, answer)
     pids = [shell_pid(w) for w in windows]
     if pids[0] == pids[1]:
         raise RuntimeError("expected two independent SSH shells")
@@ -335,9 +347,18 @@ def check_roaming(guest, windows, dirs, programs, offer, answer):
         guest(role, "roam-cut")
         if addresses(role):
             raise RuntimeError(f"{role} retained an alternate address before switching")
+        pending = None
         if role == "engineer":
             # Exceed the established-stream timeout; both old shells must end.
-            time.sleep(26)
+            time.sleep(75 if long_outage else 26)
+            if long_outage:
+                for r in roles:
+                    status = command(r, programs[r], "status", "-key", keys[r])
+                    if "正在重连 · 0 个终端" not in status or "网络已持续中断超过 1 分钟" not in status:
+                        raise RuntimeError(f"{r} did not release the stalled terminals and retain the grant: {status}")
+                pending = Menu(processes, role, dirs[role], programs[role],
+                               ["link", "-key", keys[role], "--", "hostname && id -un"])
+                pending.expect("网络连接已断开，正在重连", 8)
         joined = time.monotonic()
         guest(role, "roam-join")
         if addresses(role) != [new] or "dev roam0" not in command(role, "ip", "route", "show", "default"):
@@ -349,6 +370,12 @@ def check_roaming(guest, windows, dirs, programs, offer, answer):
         else:
             if windows[1].process.wait(timeout=10) == 0:
                 raise RuntimeError("stalled SSH stream unexpectedly exited successfully")
+        if pending:
+            pending.expect(r"直连已恢复。", 45)
+            pending.expect(r"\nlima-device\r?\nptlab\r?\n", 30)
+            if pending.process.wait(timeout=10):
+                raise RuntimeError("login queued during the long outage failed")
+            print("75s offline: zero terminals on both workers; queued login reached lima-device as ptlab", flush=True)
         try:
             result = subprocess.run(endpoint("engineer", programs["engineer"], "link", "-key", keys["engineer"],
                 "--", "hostname && id -un && ip -4 -o addr show dev roam0"),
@@ -360,7 +387,7 @@ def check_roaming(guest, windows, dirs, programs, offer, answer):
             raise
         if result.returncode or "lima-device" not in result.stdout or "ptlab" not in result.stdout or "10.78.2.2/24" not in result.stdout:
             raise RuntimeError(f"SSH failed after switching {role}: {result.stdout} {result.stderr}")
-        if leases() != original:
+        if grant_snapshot(keys, offer, answer) != original:
             raise RuntimeError("worker or signed grant changed during handover")
         if any("换网直连" not in command(r, programs[r], "status", "-key", keys[r]) for r in roles):
             raise RuntimeError("both workers must report the authenticated migrated path")
@@ -450,7 +477,7 @@ def check_third_identity(operator, target, dirs, programs, stun, username, invit
 
 def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open", verify_sudo=False,
           roam=None, before_connect=False, verify_identity=False, expected_protocol=None, udp_only_peer=None,
-          accepting_role=None):
+          accepting_role=None, exercise_network=None, long_outage=False):
     operator, target = ("device", "engineer") if cold else ("engineer", "device")
     nat = mode != "routed"
     failure = outcome in ("blocked", "incompatible")
@@ -634,7 +661,7 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
                     if not re.fullmatch(expected_protocol + r" (host|srflx|prflx)/(host|srflx|prflx)", selected):
                         raise RuntimeError(f"expected direct {expected_protocol}, selected {selected}")
                 if expected_protocol == "tcp":
-                    check_tcp_socket(operator, accepting_role, listeners[accepting_role])
+                    original_tcp = check_tcp_socket(operator, accepting_role, listeners[accepting_role])
                 print(f"selected operator={route}, target={host_route}", flush=True)
             if nat:
                 for selected in (host_route, route):
@@ -667,6 +694,11 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
             other.expect(r"\nSECOND_OK\r?\n", 100)
             device.expect_connected_terminals("被控端", 2)
             key = f"{e}/config/PeerTTY/device.key"
+            if exercise_network:
+                keys = {r: f"{dirs[r]}/config/PeerTTY/device.key" for r in programs}
+                exercise_network((control, other), keys, programs, offer, answer)
+                if expected_protocol == "tcp":
+                    check_tcp_socket(operator, accepting_role, listeners[accepting_role], original_tcp)
             if verify_identity:
                 check_third_identity(operator, target, dirs, programs, STUN[operator] if nat else "none",
                                      username, displayed, pairing_code, json.loads(answer_json)["claims"], device, (control, other))
@@ -676,7 +708,7 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
                     raise RuntimeError("first SSH terminal did not use the device's new network")
                 print("first connection and two SSH windows reached 10.78.2.2 under the original approved exchange", flush=True)
             elif roam:
-                check_roaming(roam, (control, other), dirs, programs, offer, answer)
+                check_roaming(roam, (control, other), dirs, programs, offer, answer, processes, long_outage)
                 return
             if verify_sudo:
                 check_sudo(operator, target, programs[operator], key, username, allowed=cold, window=other)

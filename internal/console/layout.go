@@ -89,17 +89,18 @@ func (v terminalView) heading(title string) string {
 // when the footer makes the terminal scroll, without taking over line editing.
 func (v terminalView) composer(title, footer string) string {
 	marker := v.margin + v.accent("❯ ")
+	hints := strings.TrimSuffix(v.guideLine("", footer), "\n")
 	if v.linear {
-		return v.margin + title + "\n" + v.margin + footer + "\n" + marker
+		return v.guideLine("", title) + hints + "\n" + marker
 	}
 	if v.height < 18 || v.width < 27 {
 		if ansi.StringWidth(title)+ansi.StringWidth(footer)+4 <= v.width {
 			return v.rule(title+"  ", "  "+footer) + "\n" + marker
 		}
-		return v.rule(title+"  ", "") + "\n" + v.margin + ansi.Truncate(footer, v.width, "") + "\n" + marker
+		return v.rule(title+"  ", "") + "\n" + hints + "\n" + marker
 	}
 	return "\n" + v.rule(v.muted("── ")+title+" ", "") + "\n\n" + v.rule("", "") +
-		"\n" + v.margin + ansi.Truncate(footer, v.width, "") + "\x1b[2A\r" + marker
+		"\n" + hints + fmt.Sprintf("\x1b[%dA\r", 2+strings.Count(hints, "\n")) + marker
 }
 
 func (v terminalView) commandPrompt(home, hasGrant bool) string {
@@ -111,11 +112,14 @@ func (v terminalView) commandPrompt(home, hasGrant bool) string {
 	}
 	if hasGrant {
 		footer := v.accent("/revoke") + v.muted(" 撤销授权   ") + v.accent("?") + v.muted(" 帮助   ") + v.accent("0") + v.muted(" 退出")
+		if ansi.StringWidth(footer) > v.width {
+			footer = v.accent("/revoke") + " 撤销  " + v.accent("?") + " 帮助  " + v.accent("0") + " 退出"
+		}
 		return v.composer("输入命令", footer)
 	}
 	footer := v.accent("/help") + v.muted(" 全部命令    ") + v.accent("/paste") + v.muted(" 剪贴板    ") + v.accent("0") + v.muted(" 退出")
 	if ansi.StringWidth(footer) > v.width {
-		footer = v.accent("?") + v.muted(" 帮助   ") + v.accent("/paste") + v.muted(" 读取邀请   ") + v.accent("0") + v.muted(" 退出")
+		footer = v.accent("?") + " 帮助  " + v.accent("p") + " 读剪贴板  " + v.accent("0") + " 退出"
 	}
 	return v.composer("输入命令或粘贴邀请", footer)
 }
@@ -128,12 +132,11 @@ func (v terminalView) fieldPrompt(prompt, footer string) string {
 	if ansi.StringWidth(field) <= v.width-7 {
 		body := ""
 		if hint != "" {
-			body = v.margin + hint + "\n"
+			body = v.guideLine("", hint)
 		}
 		return body + v.composer(field, v.muted(footer))
 	}
-	label = strings.ReplaceAll(label, "\n", "\n"+v.margin)
-	return v.margin + label + "\n" + v.composer("输入", v.muted(footer))
+	return v.guideLine("", label) + v.composer("输入", v.muted(footer))
 }
 
 func (v terminalView) panelRow(content string) string {

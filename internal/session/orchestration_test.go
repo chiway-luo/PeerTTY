@@ -119,10 +119,12 @@ func TestHostSessionTransitions(t *testing.T) {
 		{name: "no invitation", fail: "offer", n: 2, failure: stageErr},
 		{name: "declined", fail: "exchange", n: 3, failure: stageErr},
 		{name: "no matching approval", fail: "empty reply", n: 3, message: "回执"},
+		{name: "canceled during approval", fail: "cancel at exchange", n: 3, failure: context.Canceled},
 		{name: "bad remote description", fail: "accept local reply", n: 4, failure: stageErr},
 		{name: "connection failure", fail: "channel", n: 5, failure: stageErr, message: "establish direct path"},
 		{name: "approval wait timed out", fail: "channel", n: 5, message: "批准后", failure: context.DeadlineExceeded},
 		{name: "overall lifetime ended", fail: "channel", n: 5, message: "establish direct path", failure: context.DeadlineExceeded, cancel: true},
+		{name: "canceled as the route opens", n: 5, failure: context.Canceled, cancel: true},
 		{name: "local OpenSSH unavailable", fail: "open", n: 6, failure: stageErr},
 		{name: "bridge failure also releases SSH", fail: "run", n: 9, failure: stageErr},
 	} {
@@ -174,6 +176,9 @@ func TestHostSessionTransitions(t *testing.T) {
 				if err == nil {
 					err = code.Seal(&answer)
 				}
+				if tc.fail == "cancel at exchange" {
+					cancel()
+				}
 				return answer, err
 			}, func(route string, temporary bool) {
 				calls = append(calls, "connected")
@@ -223,12 +228,18 @@ func TestControllerStopsBeforeConnectingOnError(t *testing.T) {
 		{"answer remote invitation", 2},
 		{"publish", 3},
 		{"channel", 4},
+		{"cancel at channel", 4},
 		{"run", 6},
 		{"", 6},
 	} {
 		t.Run(tc.fail, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 			var calls []string
 			peer := &sessionStub{calls: &calls, fail: tc.fail, err: boom}
+			if tc.fail == "cancel at channel" {
+				peer.onChannel = cancel
+			}
 			end := &localSessionStub{}
 			deps := sessionIO{
 				peer: func(ctx context.Context, _ string) (sessionPeer, error) {
@@ -250,7 +261,7 @@ func TestControllerStopsBeforeConnectingOnError(t *testing.T) {
 			if tc.n == 0 {
 				invitation = grant.Ticket{}
 			}
-			err := deps.control(t.Context(), settings, invitation, end, func(answer grant.Ticket) error {
+			err := deps.control(ctx, settings, invitation, end, func(answer grant.Ticket) error {
 				if err := answer.VerifyAnswer(offer, time.Now()); err != nil || answer.Claims.SDP != "local reply" {
 					t.Fatalf("not a valid reply: %v", err)
 				}
@@ -269,6 +280,10 @@ func TestControllerStopsBeforeConnectingOnError(t *testing.T) {
 				t.Fatalf("calls=%v, want %v", calls, want)
 			}
 			switch {
+			case tc.fail == "cancel at channel":
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal("lost cancellation before terminal handoff:", err)
+				}
 			case tc.n == 0 && err == nil:
 				t.Fatal("an invalid invite was accepted")
 			case tc.n != 0 && tc.fail != "" && !errors.Is(err, boom):

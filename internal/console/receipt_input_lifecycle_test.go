@@ -67,10 +67,10 @@ func (w *receiptTextWriter) Write(p []byte) (int, error) {
 
 func TestReceiptActionEnterOnlyHandsOffReadySessionAndReturnsDisplayFailure(t *testing.T) {
 	in, _ := sshMenuInput(t, "\nfirst SSH input\n")
-	var readyKeys receiptKeys
+	var readyMenu receiptMenu
 	c := &Console{in: in, out: io.Discard}
 	state := active.State{ID: "fixture", Phase: "ready", Deadline: time.Now().Add(time.Minute)}
-	if open, err := c.receiptAction(t.Context(), &readyKeys, state, grant.Ticket{}); !open || err != nil {
+	if open, err := c.receiptAction(t.Context(), &readyMenu, state, grant.Ticket{}); !open || err != nil {
 		t.Fatalf("ready Enter did not hand off SSH: %v / %v", open, err)
 	}
 	if got, err := readLine(in); got != "first SSH input" || err != nil {
@@ -79,10 +79,10 @@ func TestReceiptActionEnterOnlyHandsOffReadySessionAndReturnsDisplayFailure(t *t
 	in, _ = sshMenuInput(t, "v\n")
 	displayErr := errors.New("fixture could not write credential to terminal")
 	out := &receiptTextWriter{err: displayErr}
-	var waitingKeys receiptKeys
+	var waitingMenu receiptMenu
 	c = &Console{in: in, out: out}
 	state.Phase = "waiting"
-	if open, err := c.receiptAction(t.Context(), &waitingKeys, state, grant.Ticket{}); open || !errors.Is(err, displayErr) {
+	if open, err := c.receiptAction(t.Context(), &waitingMenu, state, grant.Ticket{}); open || !errors.Is(err, displayErr) {
 		t.Fatalf("display failure not surfaced before handoff: %v / %v", open, err)
 	}
 }

@@ -19,6 +19,55 @@ import (
 	"peertty/internal/localssh"
 )
 
+func TestInvitationFieldRejectsReceiptAndAcceptsNextInvitation(t *testing.T) {
+	_, host, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer, err := grant.NewPairingOffer(host, "fixture SDP", "tester", time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, control, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := grant.NewAnswer(control, offer, "fixture receipt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt, invitation bytes.Buffer
+	if err := writeTicketText(&receipt, answer); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTicketText(&invitation, offer); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, next string
+		wantBack   bool
+	}{
+		{"paste invitation in same field", invitation.String(), false},
+		{"return after mistaken paste", "q\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, screen := sshMenuInput(t, tc.next)
+			ui := Console{in: in, out: screen, fullScreen: true}
+			got, text, err := ui.readInvitation(t.Context(), receipt.String())
+			if !strings.Contains(screen.String(), "回执") {
+				t.Fatal("invitation field accepted the receipt without telling the user")
+			}
+			if tc.wantBack {
+				if !errors.Is(err, errBack) {
+					t.Fatalf("return from invitation field: %v", err)
+				}
+			} else if err != nil || !text || !bytes.Equal(got.Signature, offer.Signature) {
+				t.Fatalf("corrected invitation: text=%t, err=%v", text, err)
+			}
+		})
+	}
+}
+
 func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testing.T) {
 	_, operatorKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -64,6 +113,7 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 		input                                 []string
 		priorCodes                            []string
 		promptForInvite, useText, sshNotReady bool
+		interactive                           bool
 		status                                active.State
 		statusErr                             error
 		wantErr, wantUser, wantIdentity       string
@@ -74,6 +124,8 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 		{name: "cancel after a typo", offer: scoped, priorCodes: []string{"incomplete", "q"}, wantErr: "返回菜单"},
 		{name: "system SSH explicitly", offer: scoped, input: []string{"/ssh", "", ""}, wantUser: "robot"},
 		{name: "alternate account and key", offer: scoped, input: []string{"operator", secretPath}, wantUser: "operator", wantIdentity: secretPath},
+		{name: "correct invitation path account and key in place", offer: scoped, interactive: true, promptForInvite: true,
+			input: []string{"not an account", "operator", dir, secretPath}, wantUser: "operator", wantIdentity: secretPath},
 		{name: "normal invitation", offer: standard, input: []string{"", ""}, wantUser: "robot", promptForInvite: true},
 		{name: "no account in invitation", offer: noSuggestion, input: []string{"operator", ""}, wantUser: "operator"},
 		{name: "no scoped shortcut to a different account", offer: scoped, input: []string{"/ssh", "operator", ""}, wantUser: "operator"},
@@ -114,6 +166,9 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 				if tc.name != "abort invitation prompt" {
 					input = append([]string{invite}, input...)
 				}
+				if tc.interactive {
+					input = append([]string{filepath.Join(dir, "not-an-invitation")}, input...)
+				}
 				invite = ""
 			}
 			inputPath := filepath.Join(t.TempDir(), "input")
@@ -125,7 +180,7 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 				t.Fatal(err)
 			}
 			defer in.Close()
-			ui := Console{Settings: Settings{KeyPath: keyPath, STUN: "none"}, in: in, out: &log}
+			ui := Console{Settings: Settings{KeyPath: keyPath, STUN: "none"}, in: in, out: &log, interactive: tc.interactive}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			var calls int

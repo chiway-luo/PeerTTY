@@ -85,6 +85,23 @@ func TestMenuRefusesInvalidPortOrLifetimeBeforeIdentitySetup(t *testing.T) {
 	}
 }
 
+func TestInteractiveSettingsRetryAndReportSavedFile(t *testing.T) {
+	in, out := sshMenuInput(t, "turn:example.invalid\nnone\ninvalid\n2222\n")
+	key := filepath.Join(t.TempDir(), "fixture.key")
+	c := Console{in: in, out: out, interactive: true, Settings: Settings{KeyPath: key, STUN: "auto", SSHPort: 22}}
+	if err := c.settings(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	path := settingsPath(key)
+	if c.STUN != "none" || c.SSHPort != 2222 || !strings.Contains(out.String(), "本地配置  "+path) ||
+		!strings.Contains(out.String(), "STUN 地址应为") || !strings.Contains(out.String(), "请输入 1–65535") {
+		t.Fatal("invalid fields lost the settings form or reported the wrong file", out.String())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("reported settings file does not exist", err)
+	}
+}
+
 func TestUserPathHandlesQuotedHomePaths(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

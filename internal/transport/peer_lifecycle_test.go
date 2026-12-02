@@ -5,6 +5,8 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"io"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -12,6 +14,88 @@ import (
 
 	"github.com/pion/webrtc/v4"
 )
+
+func TestTCPFallbackHonorsThePeerLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		udp       bool
+		stopped   bool
+		wantCalls int
+	}{
+		{"TCP only", false, false, 1},
+		{"closed before TCP", false, true, 0},
+		{"closed during UDP preference", true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			var calls int
+			p := Peer{lifetime: ctx, startTCP: func() { calls++ }}
+			var candidates remoteICE
+			if tc.udp {
+				candidates.contacts = []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:1234")}
+			}
+			if tc.stopped {
+				stop()
+			}
+			p.enableTCPFallback(candidates)
+			if calls != tc.wantCalls {
+				t.Fatalf("stopped=%v, listener activations=%d", tc.stopped, calls)
+			}
+		})
+	}
+}
+
+type acceptFuncListener struct {
+	net.Listener
+	accept func() (net.Conn, error)
+}
+
+func (l acceptFuncListener) Accept() (net.Conn, error) { return l.accept() }
+
+func TestFallbackListenerRejectsQueuedConnectionsAtShutdown(t *testing.T) {
+	lifetime, cancel := context.WithCancel(t.Context())
+	ready, start := context.WithCancel(lifetime)
+	defer start()
+	server, client := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	calls := 0
+	listener := fallbackListener{ready: ready, lifetime: lifetime, Listener: acceptFuncListener{accept: func() (net.Conn, error) {
+		calls++
+		cancel() // Revoke while the system accept is completing.
+		return server, nil
+	}}}
+	start()
+	if conn, err := listener.Accept(); conn != nil || !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("handed a late connection to ICE: %v, %v", conn, err)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := client.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("late connection still open: %v", err)
+	}
+	if conn, err := listener.Accept(); conn != nil || !errors.Is(err, net.ErrClosed) || calls != 1 {
+		t.Fatalf("read another queued connection after revoke: %v, %v, %d calls", conn, err, calls)
+	}
+}
+
+func TestTCPFallbackPropagatesCandidateSetupFailure(t *testing.T) {
+	p, err := New(t.Context(), "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	// ICE cannot accept even the end-of-candidates marker before a remote
+	// description is installed. The caller waiting for a channel must wake up.
+	p.enableTCPFallback(remoteICE{tcp: []webrtc.ICECandidateInit{{}}})
+	cause := context.Cause(p.Context())
+	if cause == nil || !strings.Contains(cause.Error(), "apply signed ICE-TCP candidate") {
+		t.Fatal("fallback left the channel wait active after setup failed:", cause)
+	}
+	if stream, route, err := p.Channel(t.Context()); stream != nil || route != "" || !errors.Is(err, cause) {
+		t.Fatalf("failed fallback returned %v, %q, %v", stream, route, err)
+	}
+}
 
 func TestPeerChannelSurfacesLocalSetupFailureOrCancellation(t *testing.T) {
 	for _, tc := range []struct {

@@ -1,10 +1,34 @@
 package console
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 )
+
+func TestMixedDesktopRequiresAWaylandSocket(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DISPLAY", ":fixture")
+	t.Setenv("WAYLAND_SOCKET", "")
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	file := filepath.Join(dir, "wayland-0")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, display := range []string{"wayland-0", file, dir, "removed"} {
+		t.Setenv("WAYLAND_DISPLAY", display)
+		if preferWaylandClipboard(t.Context(), os.Getenv) {
+			t.Errorf("selected unusable Wayland endpoint %q over X11", display)
+		}
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
+	if preferWaylandClipboard(t.Context(), os.Getenv) {
+		t.Error("relative display without a runtime directory selected Wayland")
+	}
+}
 
 func TestLinuxClipboardToolSelection(t *testing.T) {
 	for _, tc := range []struct {
@@ -17,7 +41,7 @@ func TestLinuxClipboardToolSelection(t *testing.T) {
 		args      []string
 	}{
 		{"wayland read preferred", true, true, false, []string{"wl-paste", "xclip"}, []string{"wl-paste"}, []string{"/fixture/wl-paste", "--no-newline"}},
-		{"wayland write preferred", true, true, true, []string{"wl-copy", "xclip"}, []string{"wl-copy"}, []string{"/fixture/wl-copy"}},
+		{"wayland write preferred", true, true, true, []string{"wl-copy", "xclip"}, []string{"wl-copy"}, []string{"/fixture/wl-copy", "--type", "text/plain;charset=utf-8"}},
 		{"fallback to xclip read", true, true, false, []string{"xclip"}, []string{"wl-paste", "xclip"}, []string{"/fixture/xclip", "-selection", "clipboard", "-out"}},
 		{"xclip write", false, true, true, []string{"xclip", "xsel"}, []string{"xclip"}, []string{"/fixture/xclip", "-selection", "clipboard", "-in"}},
 		{"xsel read", false, true, false, []string{"xsel"}, []string{"xclip", "xsel"}, []string{"/fixture/xsel", "--clipboard", "--output"}},
@@ -28,6 +52,9 @@ func TestLinuxClipboardToolSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var searched []string
 			cmd, err := clipboardCommandFor(t.Context(), tc.write, "linux", func(k string) string {
+				if tc.wayland && k == "WAYLAND_SOCKET" {
+					return "3"
+				}
 				if (k == "WAYLAND_DISPLAY" && tc.wayland) || (k == "DISPLAY" && tc.x11) {
 					return "fixture display"
 				}

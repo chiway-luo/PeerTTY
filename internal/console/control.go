@@ -117,22 +117,7 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 	if err := t.checkSSH(ctx, false, services.check); err != nil {
 		return err
 	}
-	var err error
-	if invitation == "" {
-		t.line("粘贴邀请并回车，或输入 p 从剪贴板读取。")
-		invitation, err = t.prompt(ctx, "邀请文件路径或整段邀请文本 > ")
-		if err != nil {
-			return err
-		}
-	}
-	invitation, err = ticketInput(ctx, invitation)
-	if err != nil {
-		return err
-	}
-	if isTicketText(invitation) {
-		t.line("已收到邀请文本。")
-	}
-	offer, err := readTicket(invitation)
+	offer, text, err := t.readInvitation(ctx, invitation)
 	if err != nil {
 		return err
 	}
@@ -159,7 +144,7 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 				return err
 			}
 			if answer.VerifyAnswer(offer, time.Now()) == nil {
-				return t.controlPanel(ctx, st, isTicketText(invitation), st.Phase != "waiting")
+				return t.controlPanel(ctx, st, text, st.Phase != "waiting")
 			}
 		}
 		return grant.ErrInUse
@@ -172,50 +157,15 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 	}
 	t.notice("32", "✓", fmt.Sprintf("邀请签名已核验，有效至 %s。", offer.Deadline().Local().Format("15:04:05")))
 	showSessionIdentity(t.out, "被控设备", offer.Claims.Issuer, offer.Claims.DeviceName)
-	suggested := offer.Claims.SSHUser
-	if len(offer.Claims.SSHHostKey) > 0 && validSSHUser(suggested) {
-		fmt.Fprintf(t.out, "回车使用本次授权登录 %s，输入 /ssh 可改用已有的 SSH 凭据。\n", suggested)
-	} else if validSSHUser(suggested) {
-		fmt.Fprintf(t.out, "邀请中的登录账号  %s（回车使用，也可输入其他账号）\n", suggested)
-	} else {
-		suggested = ""
-	}
-	user, err := t.prompt(ctx, "远端 SSH 用户名 > ")
+	user, scoped, err := t.askLoginUser(ctx, offer)
 	if err != nil {
 		return err
 	}
-	standard := user == "/ssh"
-	if standard {
-		user, err = t.prompt(ctx, "远端 SSH 账号 [回车使用邀请中的账号] > ")
-		if err != nil {
-			return err
-		}
-	}
-	if user == "" {
-		user = suggested
-	}
-	if !validSSHUser(user) {
-		return errors.New("请输入有效的 SSH 用户名")
-	}
-	scoped := !standard && len(offer.Claims.SSHHostKey) > 0 && user == suggested
 	var identity string
 	if !scoped {
-		identity, err = t.prompt(ctx, "SSH 登录私钥路径 [回车使用系统 SSH 默认认证] > ")
+		identity, err = t.checkedPrompt(ctx, "SSH 登录私钥路径\n回车使用系统 SSH 默认认证 > ", loginIdentityPath)
 		if err != nil {
 			return err
-		}
-	}
-	if identity != "" {
-		identity, err = userPath(identity)
-		if err != nil {
-			return err
-		}
-		info, err := os.Stat(identity)
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return errors.New("登录私钥应为普通文件")
 		}
 	}
 	if offer.Reusable() {
@@ -223,7 +173,7 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 		if err != nil {
 			return err
 		}
-		return t.waitControl(ctx, st, isTicketText(invitation))
+		return t.waitControl(ctx, st, text)
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -234,7 +184,7 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 		return err
 	}
 	defer func() { result = errors.Join(result, os.RemoveAll(dir)) }()
-	h := handoff{Key: t.KeyPath, Peer: peer, Offer: filepath.Join(dir, "received.offer"), Answer: filepath.Join(dir, "session.answer"), STUN: t.STUN, Text: isTicketText(invitation), Copy: t.autoCopy, Interactive: t.interactive}
+	h := handoff{Key: t.KeyPath, Peer: peer, Offer: filepath.Join(dir, "received.offer"), Answer: filepath.Join(dir, "session.answer"), STUN: t.STUN, Text: text, Copy: t.autoCopy, Interactive: t.interactive}
 	if err = offer.WriteNew(h.Offer); err != nil {
 		return err
 	}
@@ -270,11 +220,100 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 	return nil
 }
 
+func (t *Console) readInvitation(ctx context.Context, input string) (grant.Ticket, bool, error) {
+	for {
+		if input == "" {
+			var err error
+			input, err = t.prompt(ctx, "邀请文件路径或整段邀请文本\n粘贴被控方发来的邀请，或输入 p 从剪贴板读取 > ")
+			if err != nil {
+				return grant.Ticket{}, false, err
+			}
+		}
+		value, err := ticketInput(ctx, input)
+		text := isTicketText(value)
+		var offer grant.Ticket
+		if err == nil {
+			offer, err = readTicket(value)
+			if err == nil && offer.Claims.Kind == "answer" {
+				err = errors.New("收到的是控制端回执，请粘贴被控端发来的邀请")
+			}
+			if err == nil && text {
+				t.line("已收到邀请文本。")
+			}
+		}
+		if err == nil || !t.terminalUI() {
+			return offer, text, err
+		}
+		t.notice("33", "!", "无法读取邀请 · "+err.Error())
+		input = ""
+	}
+}
+
+func (t *Console) askLoginUser(ctx context.Context, offer grant.Ticket) (string, bool, error) {
+	suggested := offer.Claims.SSHUser
+	if !validSSHUser(suggested) {
+		suggested = ""
+	}
+	scoped := len(offer.Claims.SSHHostKey) > 0 && suggested != ""
+	parse := func(input string) (string, error) {
+		if input == "" && suggested != "" {
+			return "", nil
+		}
+		if !validSSHUser(input) {
+			return "", errors.New("请输入有效的 SSH 用户名")
+		}
+		return input, nil
+	}
+	hint := "输入被控设备上的登录账号"
+	if scoped {
+		hint = "回车使用本次授权登录 " + suggested + "，输入 /ssh 可改用已有的 SSH 凭据。"
+	} else if suggested != "" {
+		hint = "回车使用邀请中的账号 " + suggested + "，或输入其他账号。"
+	}
+	user, err := t.checkedPrompt(ctx, "远端 SSH 用户名\n"+hint+" > ", parse)
+	if err != nil {
+		return "", false, err
+	}
+	if user == "/ssh" {
+		scoped = false
+		hint = "输入已有 SSH 凭据对应的账号"
+		if suggested != "" {
+			hint += "，回车使用 " + suggested
+		}
+		user, err = t.checkedPrompt(ctx, "远端 SSH 账号\n"+hint+" > ", parse)
+		if err != nil {
+			return "", false, err
+		}
+	}
+	if user == "" {
+		user = suggested
+	}
+	return user, scoped && user == suggested, nil
+}
+
+func loginIdentityPath(input string) (string, error) {
+	if input == "" {
+		return "", nil
+	}
+	path, err := userPath(input)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("登录私钥应为普通文件")
+	}
+	return path, nil
+}
+
 func (t *Console) askPairingCode(ctx context.Context, offer grant.Ticket) (grant.PairingCode, error) {
 	entry, stop := context.WithDeadline(ctx, offer.Deadline())
 	defer stop()
 	for {
-		input, err := t.prompt(entry, "输入被控方通过可信渠道单独提供的一次性配对码 > ")
+		input, err := t.prompt(entry, "一次性配对码\n输入被控方通过电话等可信渠道单独提供的一次性配对码 > ")
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

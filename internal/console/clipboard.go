@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -69,11 +71,11 @@ func clipboardCommandFor(ctx context.Context, write bool, platform string, geten
 		}
 		return exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-STA", "-Command", script), nil
 	case "linux":
-		if getenv("WAYLAND_DISPLAY") != "" {
+		if preferWaylandClipboard(ctx, getenv) {
 			name := "wl-paste"
 			args := []string{"--no-newline"}
 			if write {
-				name, args = "wl-copy", nil
+				name, args = "wl-copy", []string{"--type", "text/plain;charset=utf-8"}
 			}
 			if exe, err := lookPath(name); err == nil {
 				return exec.CommandContext(ctx, exe, args...), nil
@@ -99,27 +101,46 @@ func clipboardCommandFor(ctx context.Context, write bool, platform string, geten
 	return nil, errors.New("当前没有可用的系统剪贴板")
 }
 
+func preferWaylandClipboard(ctx context.Context, getenv func(string) string) bool {
+	display := getenv("WAYLAND_DISPLAY")
+	if display == "" {
+		return false
+	}
+	if getenv("DISPLAY") == "" || getenv("WAYLAND_SOCKET") != "" {
+		return true
+	}
+	// A stopped compositor can leave its socket on disk. Probe the local
+	// listener so paste follows the native writer back to X11 in that case.
+	if !filepath.IsAbs(display) {
+		dir := getenv("XDG_RUNTIME_DIR")
+		if dir == "" {
+			return false
+		}
+		display = filepath.Join(dir, display)
+	}
+	dialer := net.Dialer{Timeout: 200 * time.Millisecond}
+	conn, err := dialer.DialContext(ctx, "unix", display)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
 // A remote terminal can accept an OSC 52 copy request even on a headless host.
 // Its clipboard policy is local to the terminal, so success is not assumed.
 type clipboardLookup func(context.Context, bool) (*exec.Cmd, error)
+type clipboardWrite func(context.Context, string) (bool, error)
+
+const ClipboardOwnerCommand = "_clipboard-owner"
+const terminalCopyRequest = "已向终端发送复制请求，系统未确认。"
 
 func copyTicket(parent context.Context, out io.Writer, ticket grant.Ticket) (string, error) {
 	return copyTicketUsing(parent, out, ticket, nativeWriteClipboard, clipboardCommand)
 }
 
-func copyTicketUsing(parent context.Context, out io.Writer, ticket grant.Ticket, native func(string) (bool, error), lookup clipboardLookup) (string, error) {
-	var b strings.Builder
-	if err := writeTicketText(&b, ticket); err != nil {
-		return "", err
-	}
-	if handled, err := native(b.String()); handled && err == nil {
-		return "已复制到系统剪贴板。", nil
-	}
-	return copyTicketWith(parent, out, ticket, lookup)
-}
-
-func copyTicketWith(parent context.Context, out io.Writer, ticket grant.Ticket, lookup clipboardLookup) (string, error) {
-	return copyTicketWithTerminal(parent, out, ticket, lookup, func() bool {
+func copyTicketUsing(parent context.Context, out io.Writer, ticket grant.Ticket, native clipboardWrite, lookup clipboardLookup) (string, error) {
+	return copyTicketWithTerminal(parent, out, ticket, native, lookup, func() bool {
 		return terminalClipboardAvailable(runtime.GOOS, func() bool { return terminalFile(out) }, os.Getenv("TERM"))
 	})
 }
@@ -128,10 +149,18 @@ func terminalClipboardAvailable(platform string, isTerminal func() bool, term st
 	return platform != "windows" && isTerminal() && term != "" && term != "dumb"
 }
 
-func copyTicketWithTerminal(parent context.Context, out io.Writer, ticket grant.Ticket, lookup clipboardLookup, hasTerminal func() bool) (string, error) {
+func copyTicketWithTerminal(parent context.Context, out io.Writer, ticket grant.Ticket, native clipboardWrite, lookup clipboardLookup, hasTerminal func() bool) (string, error) {
 	var b strings.Builder
 	if err := writeTicketText(&b, ticket); err != nil {
 		return "", err
+	}
+	if err := parent.Err(); err != nil {
+		return "", err
+	}
+	if native != nil {
+		if handled, err := native(parent, b.String()); handled && err == nil {
+			return "已复制到系统剪贴板。", nil
+		}
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
@@ -142,9 +171,12 @@ func copyTicketWithTerminal(parent context.Context, out io.Writer, ticket grant.
 			return "已复制到系统剪贴板。", nil
 		}
 	}
+	if err := parent.Err(); err != nil {
+		return "", err
+	}
 	if hasTerminal() {
 		if _, err = fmt.Fprintf(out, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(b.String()))); err == nil {
-			return "已向终端发送复制请求，是否写入取决于终端的剪贴板设置。", nil
+			return terminalCopyRequest, nil
 		}
 	}
 	return "", fmt.Errorf("无法复制凭证 · %w", err)
@@ -159,7 +191,14 @@ func ticketInputUsing(ctx context.Context, s string, native func() (string, bool
 	if !clipboardChoice(s) {
 		return s, nil
 	}
-	if text, handled, err := native(); handled {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	text, handled, err := native()
+	if canceled := ctx.Err(); canceled != nil {
+		return "", canceled
+	}
+	if handled {
 		if err != nil {
 			if errors.Is(err, oversizePaste) {
 				return "", oversizePaste
@@ -175,11 +214,11 @@ func ticketInputUsing(ctx context.Context, s string, native func() (string, bool
 	return ticketInputWith(ctx, s, lookup)
 }
 
-func ticketInputWith(ctx context.Context, s string, lookup clipboardLookup) (string, error) {
+func ticketInputWith(parent context.Context, s string, lookup clipboardLookup) (string, error) {
 	if !clipboardChoice(s) {
 		return s, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
 	cmd, err := lookup(ctx, false)
 	if err != nil {
@@ -192,11 +231,18 @@ func ticketInputWith(ctx context.Context, s string, lookup clipboardLookup) (str
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
+	// A helper can pass stdout to a child. Killing the helper alone does
+	// not unblock the pipe when the menu closes or the paste times out.
+	stop := context.AfterFunc(ctx, func() { r.Close() })
+	defer stop()
 	data, err := io.ReadAll(io.LimitReader(r, maxPaste+1))
 	if err != nil || len(data) > maxPaste {
 		cancel()
 	}
 	waitErr := cmd.Wait()
+	if err := parent.Err(); err != nil {
+		return "", err
+	}
 	if len(data) > maxPaste {
 		return "", oversizePaste
 	}

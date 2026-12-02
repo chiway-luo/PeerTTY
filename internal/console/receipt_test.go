@@ -29,25 +29,24 @@ func TestReceiptActionsUseSameTicketAndLeaveSSHInput(t *testing.T) {
 				}
 				return "已复制到系统剪贴板。", nil
 			}}
-		var keys receiptKeys
+		menu := receiptMenu{review: true}
 		state := active.State{Role: "control", Phase: "waiting", Exchange: "same.answer", Deadline: time.Now().Add(time.Hour)}
-		if err := c.drawReceipt(t.Context(), state, answer, true, false); err != nil {
+		if err := c.showReceipt(t.Context(), &menu, state, answer, true, false); err != nil {
 			t.Fatal(err)
 		}
-		c.receiptPrompt(state)
 		for range 4 {
-			open, err := c.receiptAction(t.Context(), &keys, state, answer)
+			open, err := c.receiptAction(t.Context(), &menu, state, answer)
 			if err != nil || open {
 				t.Fatal(open, err)
 			}
 		}
-		if _, err := c.receiptAction(t.Context(), &keys, state, answer); !errors.Is(err, errBack) {
+		if _, err := c.receiptAction(t.Context(), &menu, state, answer); !errors.Is(err, errBack) {
 			t.Fatal(err)
 		}
 		if got, err := readLine(in); got != "first SSH command" || err != nil {
 			t.Fatal("lost handoff input", got, err)
 		}
-		if copies != 4 || strings.Count(out.String(), "c 复制回执") != 5 || strings.Count(out.String(), ticketBegin) != 1 {
+		if copies != 4 || strings.Count(out.String(), "已复制到系统剪贴板。") != copies || strings.Count(out.String(), ticketBegin) != 1 {
 			t.Fatal("receipt actions or explicit text missing", copies)
 		}
 	}

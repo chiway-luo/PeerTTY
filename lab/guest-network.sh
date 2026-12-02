@@ -236,6 +236,15 @@ case "$action" in
         [[ $(<"$state/profile") == "udp-blocked routed" ]]
         ip netns exec "$gw" nft insert rule ip peertty forward iifname wan0 oifname lan0 meta l4proto tcp ct state new counter drop
         ;;
+    drop-udp-pair)
+        [[ $(<"$state/profile") == "clean routed" ]]
+        [[ $1 =~ ^[0-9]{1,5}$ && $2 =~ ^[0-9]{1,5}$ ]]
+        (( $1 > 0 && $1 <= 65535 && $2 > 0 && $2 <= 65535 ))
+        ip netns exec "$gw" nft add counter ip peertty lost_pair
+        ip netns exec "$gw" nft insert rule ip peertty forward iifname lan0 oifname wan0 \
+            ip saddr "$lan.2" ip daddr "$peer_lan.2" udp sport "$1" udp dport "$2" counter name lost_pair drop
+        ;;
+    dropped-udp-pair) ip netns exec "$gw" nft list counter ip peertty lost_pair ;;
     status)
         cat /etc/machine-id /proc/sys/kernel/random/boot_id
         if [[ -f $state/profile ]]; then

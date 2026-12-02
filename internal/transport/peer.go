@@ -45,6 +45,7 @@ type Peer struct {
 	portMap     *portMapping
 	tcpMux      ice.TCPMux
 	startTCP    context.CancelFunc
+	noRoundTrip atomic.Bool
 }
 
 type peerMode int
@@ -131,7 +132,7 @@ func newPeer(parent context.Context, spec string, mode peerMode) (*Peer, error) 
 	}
 	// The failure window also covers manual signaling. Report loss on an
 	// established route separately, after three missed keepalive intervals.
-	settings.SetICETimeouts(6*time.Second, exchangeWindow, 2*time.Second)
+	settings.SetICETimeouts(6*time.Second, exchangeWindow, iceKeepaliveInterval)
 	settings.SetSCTPMaxMessageSize(16 * 1024)
 	tcpMux, startTCP := newFallbackListener(lifetime)
 	if tcpMux != nil {
@@ -170,7 +171,9 @@ func reportConnectionState(mode peerMode, state webrtc.PeerConnectionState, stop
 }
 
 func (p *Peer) Context() context.Context { return p.lifetime }
-func (p *Peer) Connected() bool          { return p.pc.ConnectionState() == webrtc.PeerConnectionStateConnected }
+func (p *Peer) Connected() bool {
+	return p.pc.ConnectionState() == webrtc.PeerConnectionStateConnected && !p.noRoundTrip.Load()
+}
 
 func (p *Peer) CanRoam() bool {
 	if p.roam == nil || p.roam.keys.Load() == nil {
@@ -448,14 +451,18 @@ func (p *Peer) Channel(ctx context.Context) (datachannel.ReadWriteCloserDeadline
 		if result.err != nil {
 			return nil, "", result.err
 		}
-		pair, err := p.pc.SCTP().Transport().ICETransport().GetSelectedCandidatePair()
+		iceTransport := p.pc.SCTP().Transport().ICETransport()
+		pair, err := iceTransport.GetSelectedCandidatePair()
 		route, err := directRoute(pair, err)
 		if err != nil {
 			return nil, "", err
 		}
-		if pair.Local.Protocol == webrtc.ICEProtocolTCP && p.roam != nil {
-			// The UDP path-recovery protocol cannot migrate a TCP stream.
-			p.roam.close()
+		if p.roam != nil {
+			if pair.Local.Protocol == webrtc.ICEProtocolTCP {
+				// The UDP path-recovery protocol cannot migrate a TCP stream.
+				p.roam.close()
+			}
+			go p.monitorRoundTrips(iceTransport)
 		}
 		return result.channel, route, nil
 	}

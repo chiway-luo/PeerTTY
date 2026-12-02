@@ -6,10 +6,33 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"peertty/internal/grant"
 )
+
+func TestGuardDeadlineFollowsParentAndRevocation(t *testing.T) {
+	signed := time.Now().Add(time.Hour)
+	lifetime, revoke, err := grant.WithLifetime(t.Context(), signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer revoke()
+	parentDeadline := time.Now().Add(time.Minute)
+	parent, stop := context.WithDeadline(lifetime, parentDeadline)
+	defer stop()
+	ms, err := guardDeadline(parent)
+	if err != nil || ms != strconv.FormatInt(parentDeadline.UnixMilli(), 10) {
+		t.Fatalf("guard outlived the shorter parent: %q, %v", ms, err)
+	}
+	revoke()
+	if ms, err := guardDeadline(parent); ms != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("revoked deadline passed to helper: %q, %v", ms, err)
+	}
+}
 
 func TestOwnershipConfirmationRequiresMatchBeforeDeadline(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 15*time.Millisecond)

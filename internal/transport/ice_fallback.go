@@ -18,12 +18,22 @@ import (
 // the controller may already be dialing while the host is reading the reply.
 type fallbackListener struct {
 	net.Listener
-	ready context.Context
+	ready, lifetime context.Context
 }
 
 func (l fallbackListener) Accept() (net.Conn, error) {
 	<-l.ready.Done()
-	return l.Listener.Accept()
+	// Canceling the grant also wakes the UDP preference gate. Do not hand
+	// queued checks to the ICE mux while it is tearing down its connections.
+	if l.lifetime.Err() != nil {
+		return nil, net.ErrClosed
+	}
+	conn, err := l.Listener.Accept()
+	if err == nil && l.lifetime.Err() != nil {
+		_ = conn.Close()
+		return nil, net.ErrClosed
+	}
+	return conn, err
 }
 
 func newFallbackListener(lifetime context.Context) (ice.TCPMux, context.CancelFunc) {
@@ -34,7 +44,7 @@ func newFallbackListener(lifetime context.Context) (ice.TCPMux, context.CancelFu
 		return nil, start // Outbound ICE-TCP and UDP remain available.
 	}
 	return ice.NewTCPMuxDefault(ice.TCPMuxParams{
-		Listener: fallbackListener{listener, ready}, ReadBufferSize: 8192, WriteBufferSize: 4 << 20,
+		Listener: fallbackListener{Listener: listener, ready: ready, lifetime: lifetime}, ReadBufferSize: 8192, WriteBufferSize: 4 << 20,
 		FirstStunBindTimeout: 5 * time.Second,
 	}), start
 }

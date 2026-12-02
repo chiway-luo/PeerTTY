@@ -2,6 +2,10 @@
 
 package console
 
-func nativeWriteClipboard(string) (bool, error)  { return false, nil }
+import "context"
+
+func nativeWriteClipboard(ctx context.Context, text string) (bool, error) {
+	return startLinuxClipboard(ctx, text)
+}
 func nativeReadClipboard() (string, bool, error) { return "", false, nil }
 func windowsPowerShellPath() string              { return "" }

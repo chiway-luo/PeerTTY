@@ -231,15 +231,13 @@ func (t *Console) menuWithGrantActions(ctx context.Context, actions menuGrantAct
 }
 
 func (t *Console) settings(ctx context.Context) error {
-	if t.terminalUI() {
-		v := t.view()
-		t.line(v.muted("生效范围  ") + "保存为默认设置")
-		t.line(v.muted("本地配置  ") + t.KeyPath)
-	} else {
-		fmt.Fprintf(t.out, "连接设置（保存为默认设置）\n本地配置  %s\n", t.KeyPath)
-	}
+	t.line("填完两项后，修改会保存为默认设置。")
 	urls, _ := transport.STUNServers(t.STUN)
-	v, err := t.prompt(ctx, fmt.Sprintf("STUN [%s]\n回车保留，auto 使用默认服务，none 关闭，多个地址用英文逗号分隔 > ", serverList(urls)))
+	prompt := "STUN 服务\n当前设置  " + serverList(urls) + "\n回车保留，auto 使用默认服务，none 关闭。自定义地址用英文逗号分隔。 > "
+	v, err := t.checkedPrompt(ctx, prompt, func(input string) (string, error) {
+		_, err := transport.STUNServers(input)
+		return input, err
+	})
 	if err != nil {
 		return err
 	}
@@ -250,9 +248,6 @@ func (t *Console) settings(ctx context.Context) error {
 	case "":
 	default:
 		newSTUN = v
-	}
-	if _, err := transport.STUNServers(newSTUN); err != nil {
-		return err
 	}
 	port, entered, err := t.selectSSHPort(ctx)
 	if err != nil {
@@ -273,12 +268,15 @@ func (t *Console) settings(ctx context.Context) error {
 		t.stunSource = "配置文件 " + settingsPath(t.KeyPath)
 	}
 	t.notice("32", "✓", "连接设置已应用。")
+	if path := settingsPath(t.KeyPath); path != "" && changes != (persistedSettings{}) {
+		t.line("本地配置 ", path)
+	}
 	return nil
 }
 
 func (t *Console) selectSSHPort(ctx context.Context) (int, bool, error) {
 	for {
-		v, err := t.prompt(ctx, fmt.Sprintf("本机 SSH 端口 [%d] > ", t.SSHPort))
+		v, err := t.prompt(ctx, fmt.Sprintf("本机 SSH 端口 [%d]\n回车保留当前端口 > ", t.SSHPort))
 		if err != nil || v == "" {
 			return t.SSHPort, false, err
 		}

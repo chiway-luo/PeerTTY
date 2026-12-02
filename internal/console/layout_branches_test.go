@@ -44,7 +44,7 @@ func TestTerminalComposerKeepsShortInstructionsOnOneLine(t *testing.T) {
 		t.Fatalf("unexpected layout for short prompt: %q", out)
 	}
 	instructions := "请粘贴很长的完整邀请文字或者输入邀请文件的绝对路径"
-	if out := view.fieldPrompt(instructions+"\n不截断路径 > ", "返回"); !strings.Contains(out, instructions) || !strings.Contains(out, "不截断路径") {
+	if out := view.fieldPrompt(instructions+"\n不截断路径 > ", "返回"); !strings.Contains(strings.Join(strings.Fields(out), ""), instructions+"不截断路径") {
 		t.Fatalf("narrow prompt lost instructions: %q", out)
 	}
 	if out := view.hero("dev", "macOS", 22, "空闲"); !strings.Contains(out, "dev") || strings.Contains(out, "vdev") {

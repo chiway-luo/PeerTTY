@@ -11,9 +11,59 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"peertty/internal/grant"
 )
+
+func TestCancelClipboardReadWithInheritedOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX inherited descriptors")
+	}
+	// The helper's child holds stdout open until the test closes release.
+	// Its notification guarantees it is running before cancellation.
+	hold, release, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	defer release.Close()
+	started, notify, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer started.Close()
+	defer notify.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := ticketInputWith(ctx, "p", func(ctx context.Context, _ bool) (*exec.Cmd, error) {
+			cmd := exec.CommandContext(ctx, "/bin/sh", "-c", "(printf . >&4; read -r line <&3) & wait")
+			cmd.ExtraFiles = []*os.File{hold, notify}
+			return cmd, nil
+		})
+		done <- err
+	}()
+	if err := started.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var ack [1]byte
+	if _, err := io.ReadFull(started, ack[:]); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled clipboard read: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		release.Close()
+		<-done
+		t.Fatal("canceling paste left the menu blocked on a clipboard helper's child")
+	}
+}
 
 func TestShareTicketKeepsTextAvailableWhenCopyIsNotConfirmed(t *testing.T) {
 	ticket := grant.Ticket{Claims: grant.Claims{SDP: "clipboard fixture"}}
@@ -52,7 +102,7 @@ func TestClipboardCommandFailuresDoNotUseSystemClipboard(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing-clipboard")
 	bad := errors.New("no fixture clipboard")
 	ticket := grant.Ticket{Claims: grant.Claims{SDP: "clipboard fixture"}}
-	if _, err := copyTicketWith(t.Context(), io.Discard, ticket, func(context.Context, bool) (*exec.Cmd, error) { return nil, bad }); !errors.Is(err, bad) {
+	if _, err := copyTicketUsing(t.Context(), io.Discard, ticket, nil, func(context.Context, bool) (*exec.Cmd, error) { return nil, bad }); !errors.Is(err, bad) {
 		t.Fatalf("copy without backend: %v", err)
 	}
 	if _, err := ticketInputWith(t.Context(), "/paste", func(context.Context, bool) (*exec.Cmd, error) { return nil, bad }); !errors.Is(err, bad) {
@@ -81,7 +131,7 @@ func TestClipboardBackendWithIsolatedFile(t *testing.T) {
 		return exec.CommandContext(ctx, "/bin/sh", "-c", `cat "$1"`, "test", bufPath), nil
 	}
 	ticket := grant.Ticket{Claims: grant.Claims{SDP: "fixture"}}
-	if got, err := copyTicketWith(t.Context(), io.Discard, ticket, lookup); err != nil || !strings.HasPrefix(got, "已复制") {
+	if got, err := copyTicketUsing(t.Context(), io.Discard, ticket, nil, lookup); err != nil || !strings.HasPrefix(got, "已复制") {
 		t.Fatalf("copy to fixture: %q, %v", got, err)
 	}
 	text, err := ticketInputWith(t.Context(), "/paste", lookup)

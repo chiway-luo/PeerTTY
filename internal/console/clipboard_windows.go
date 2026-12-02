@@ -3,6 +3,7 @@
 package console
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"runtime"
@@ -45,7 +46,7 @@ func openWinClipboard(owner uintptr) error {
 	return errors.New("无法打开 Windows 剪贴板")
 }
 
-func nativeWriteClipboard(text string) (bool, error) {
+func nativeWriteClipboard(_ context.Context, text string) (bool, error) {
 	utf16, err := windows.UTF16FromString(text)
 	if err != nil {
 		return true, err

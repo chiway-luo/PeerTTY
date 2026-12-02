@@ -70,13 +70,10 @@ func TestCompactHostApprovalKeepsIdentityAndScopeInView(t *testing.T) {
 	offer := grant.Ticket{Claims: grant.Claims{SSHUser: "fixture"}}
 	answer := grant.Ticket{Claims: grant.Claims{Issuer: make(ed25519.PublicKey, ed25519.PublicKeySize), DeviceName: "测试控制端"}}
 	for _, scoped := range []bool{false, true} {
-		var out bytes.Buffer
 		if scoped {
 			answer.Claims.SSHLoginKey = make(ed25519.PublicKey, ed25519.PublicKeySize)
 		}
-		c := Console{out: &out}
-		c.showCompactHostApproval(v, offer, answer)
-		text := ansi.Strip("回执已核验 · 等待本机批准\n" + v.heading("被控面板") + out.String())
+		text := ansi.Strip("回执已核验 · 等待本机批准\n" + v.heading("被控面板") + v.hostApproval(offer, answer))
 		if strings.Count(text, "\n")+1 > v.height {
 			t.Fatal("approval panel scrolls past the device being approved")
 		}
@@ -109,7 +106,7 @@ func TestHostGuideReportsClipboardOutcome(t *testing.T) {
 	}{
 		{name: "disabled", want: "[c] 复制邀请"},
 		{name: "copied", copyOn: true, status: "已复制到系统剪贴板。", want: "已复制到系统剪贴板。"},
-		{name: "unconfirmed", copyOn: true, status: "已向终端发送复制请求，是否写入取决于终端的剪贴板设置。", want: "已向终端发送复制请求"},
+		{name: "unconfirmed", copyOn: true, status: terminalCopyRequest, want: "手动复制"},
 		{name: "failed", copyOn: true, copyErr: errors.New("fixture clipboard unavailable"), want: "复制失败，可输入 v 查看邀请全文"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

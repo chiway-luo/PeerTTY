@@ -125,9 +125,16 @@ func showDeviceName(out io.Writer, label, name string) {
 
 func showSessionIdentity(out io.Writer, label string, issuer ed25519.PublicKey, name string) {
 	showDeviceName(out, label, name)
-	if len(issuer) == ed25519.PublicKeySize {
-		fmt.Fprintf(out, "本次会话指纹  %s\n", grant.ShortFingerprint(grant.Fingerprint(issuer)))
+	if fingerprint := sessionFingerprint(issuer); fingerprint != "" {
+		fmt.Fprintf(out, "本次会话指纹  %s\n", fingerprint)
 	}
+}
+
+func sessionFingerprint(key ed25519.PublicKey) string {
+	if len(key) != ed25519.PublicKeySize {
+		return ""
+	}
+	return grant.ShortFingerprint(grant.Fingerprint(key))
 }
 
 func decodeTicketPayload(raw []byte) ([]byte, error) {

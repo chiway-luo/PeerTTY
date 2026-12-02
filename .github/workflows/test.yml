@@ -1,5 +1,5 @@
 name: Test PeerTTY
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -7,8 +7,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -16,14 +17,29 @@ jobs:
           go-version: stable
       - run: go vet ./...
       - run: go test -count=1 ./...
-      - if: runner.os == 'Linux'
-        run: go test -race ./...
+      - run: go test -race -count=1 ./...
       - run: go build -trimpath ./cmd/peertty
-      - if: runner.os == 'macOS'
-        name: Measure unit test coverage
+      - name: Measure native unit test coverage
+        shell: bash
         run: |
           go test -short -count=1 -coverpkg=peertty/... -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out > coverage.txt
+          tail -1 coverage.txt
+      - if: runner.os == 'macOS'
+        name: Check branch instrumentation and measure the project
+        run: |
+          go run scripts/branchcov.go selftest
+          go run scripts/branchcov.go > branches.txt
+          tail -1 branches.txt
           python3 scripts/coverage_badge.py coverage.out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unit-coverage-${{ matrix.os }}
+          path: |
+            coverage.out
+            coverage.txt
+            branches.txt
+          if-no-files-found: error
       - if: runner.os == 'macOS' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
@@ -31,8 +47,28 @@ jobs:
           path: assets/coverage.svg
           if-no-files-found: error
 
+  linux-desktop:
+    name: Linux desktop clipboard and terminal menus (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install isolated desktop and clipboard clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xclip sway wl-clipboard openssh-client
+      - name: Test X11 and Wayland with the built PeerTTY executable
+        run: bash scripts/test-linux-desktop.sh
+
   publish-coverage:
-    needs: test
+    needs: [test, linux-desktop]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

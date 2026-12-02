@@ -13,6 +13,7 @@ import (
 // carry SSH bytes. Only the controlling keyboard and diagnostic output may
 // be used for the receipt, and only until the SSH handshake starts.
 func (t *Console) singleUseReceipt(parent context.Context, st active.State, text bool, run func(context.Context, func(grant.Ticket) error, func(string)) error) error {
+	st.OneShot = true
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	answers := make(chan grant.Ticket)
@@ -47,7 +48,7 @@ func (t *Console) singleUseReceipt(parent context.Context, st active.State, text
 	tick := time.NewTicker(spinInterval)
 	defer tick.Stop()
 	var answer grant.Ticket
-	var keys receiptKeys
+	var menu receiptMenu
 	var err error
 	for err == nil {
 		select {
@@ -59,10 +60,7 @@ func (t *Console) singleUseReceipt(parent context.Context, st active.State, text
 		case answer = <-answers:
 			st.Phase = "waiting"
 			t.setActivity(waitLabel(st))
-			err = t.drawReceipt(ctx, st, answer, t.autoCopy, !t.autoCopy && (text || t.interactive))
-			if err == nil && t.interactive {
-				t.receiptPrompt(st)
-			}
+			err = t.showReceipt(ctx, &menu, st, answer, t.autoCopy, !t.autoCopy && (text || t.interactive))
 		case route := <-routes:
 			stopPanel()
 			fmt.Fprintln(t.out, "直连已建立 ·", route)
@@ -71,8 +69,8 @@ func (t *Console) singleUseReceipt(parent context.Context, st active.State, text
 			return <-done
 		case <-tick.C:
 			t.advanceActivity()
-			if t.interactive && st.Phase == "waiting" {
-				_, err = t.receiptAction(ctx, &keys, st, answer)
+			if menu.acceptsInput(t) && st.Phase == "waiting" {
+				_, err = t.receiptAction(ctx, &menu, st, answer)
 			}
 		}
 	}

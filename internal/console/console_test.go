@@ -22,6 +22,12 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == ClipboardOwnerCommand {
+		if ServeClipboardOwner(context.Background(), os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) == 2 && os.Args[1] == active.Command {
 		if active.Main(context.Background()) != nil {
 			os.Exit(1)
@@ -372,8 +378,8 @@ func TestMenuReplacesPages(t *testing.T) {
 	}
 	want := []string{
 		"点对点远程终端", "关闭菜单", "当前没有有效", "点对点远程终端",
-		"本地配置", "本机 SSH 端口 [22]", "请输入 1–65535", "连接设置已应用",
-		"本地配置", "点对点远程终端", "操作结束", "点对点远程终端",
+		"STUN 服务", "本机 SSH 端口 [22]", "请输入 1–65535", "连接设置已应用",
+		"STUN 服务", "点对点远程终端", "操作结束", "点对点远程终端",
 	}
 	if len(pages) != len(want) {
 		t.Fatalf("got %d pages, want %d: %q", len(pages), len(want), pages)

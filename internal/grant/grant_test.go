@@ -11,7 +11,43 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"peertty/internal/filelock"
 )
+
+func TestLeaseReleasesNewSlotWhenLegacyProfileIsUnavailable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.key")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if lease, err := LeaseIdentity(path); lease != nil || err == nil || errors.Is(err, ErrInUse) {
+		t.Fatalf("directory treated as an active or usable profile: %v, %v", lease, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewIdentity(path); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := filelock.Try(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.Close()
+	if lease, err := LeaseIdentity(path); lease != nil || !errors.Is(err, ErrInUse) {
+		t.Fatalf("lost the older worker's lock: %v, %v", lease, err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := LeaseIdentity(path)
+	if err != nil {
+		t.Fatal("the new slot stayed busy after legacy cleanup:", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestTicketSizeBoundaryAndNoPartialFile(t *testing.T) {
 	dir := t.TempDir()

@@ -197,11 +197,27 @@ func (t *Console) ask(ctx context.Context, prompt string) (string, error) {
 
 func (t *Console) prompt(ctx context.Context, prompt string) (string, error) {
 	if t.terminalUI() {
-		prompt = t.view().fieldPrompt(prompt, "q 返回主菜单")
+		prompt = t.view().fieldPrompt(prompt, "输入后按回车   q 返回主菜单")
 	}
 	v, err := t.ask(ctx, prompt)
 	if err == nil && (v == "q" || v == "Q") {
 		return "", errBack
 	}
 	return v, err
+}
+
+// A typo in an interactive field can be corrected without starting pairing
+// over. Scripted callers still receive the error for their submitted value.
+func (t *Console) checkedPrompt(ctx context.Context, prompt string, parse func(string) (string, error)) (string, error) {
+	for {
+		input, err := t.prompt(ctx, prompt)
+		if err != nil {
+			return "", err
+		}
+		value, err := parse(input)
+		if err == nil || !t.terminalUI() {
+			return value, err
+		}
+		t.notice("33", "!", err.Error())
+	}
 }

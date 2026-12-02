@@ -98,7 +98,8 @@ func TestHostPanelDistinguishesApprovalAndLiveControls(t *testing.T) {
 	state.Terminals = 2
 	c.hostInputPrompt(state, offer, nil)
 	s = ansi.Strip(out.String())
-	if !strings.Contains(s, "已连接") || !strings.Contains(s, "已连终端") || !strings.Contains(s, "b 返回") || strings.Contains(s, "y 批准") {
+	if !strings.Contains(s, "已连接") || !strings.Contains(s, "已连终端") || !strings.Contains(s, "[b] 返回菜单并保留授权") ||
+		!strings.Contains(s, "[q] 撤销并关闭全部终端") || strings.Contains(s, "[y] 批准") {
 		t.Fatal("wrong live panel", s)
 	}
 }

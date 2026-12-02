@@ -63,6 +63,32 @@ func TestClipboardNativeReadReportsResultWithoutLaunchingHelper(t *testing.T) {
 	}
 }
 
+func TestCanceledPasteDoesNotImportDesktopContents(t *testing.T) {
+	var ticket bytes.Buffer
+	if err := writeTicketText(&ticket, grant.Ticket{Claims: grant.Claims{SDP: "fixture"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, duringRead := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		if !duringRead {
+			cancel()
+		}
+		read := false
+		value, err := ticketInputUsing(ctx, "p", func() (string, bool, error) {
+			read = true
+			cancel()
+			return ticket.String(), true, nil
+		}, func(context.Context, bool) (*exec.Cmd, error) {
+			t.Fatal("started a paste helper after cancellation")
+			return nil, nil
+		})
+		cancel()
+		if !errors.Is(err, context.Canceled) || value != "" || read != duringRead {
+			t.Errorf("duringRead=%v: read=%v value=%q err=%v", duringRead, read, value, err)
+		}
+	}
+}
+
 type rejectingClipboardWriter struct{ err error }
 
 func (w rejectingClipboardWriter) Write([]byte) (int, error) { return 0, w.err }
@@ -71,8 +97,8 @@ func TestClipboardTerminalFallbackNeverClaimsConfirmedCopy(t *testing.T) {
 	ticket := grant.Ticket{Claims: grant.Claims{SDP: "terminal fixture"}}
 	lookup := func(context.Context, bool) (*exec.Cmd, error) { return nil, exec.ErrNotFound }
 	var out bytes.Buffer
-	status, err := copyTicketWithTerminal(t.Context(), &out, ticket, lookup, func() bool { return true })
-	if err != nil || !strings.Contains(status, "是否写入取决于") || strings.HasPrefix(status, "已复制") {
+	status, err := copyTicketWithTerminal(t.Context(), &out, ticket, nil, lookup, func() bool { return true })
+	if err != nil || status != terminalCopyRequest || strings.HasPrefix(status, "已复制") {
 		t.Fatalf("unconfirmed terminal copy = %q / %v", status, err)
 	}
 	data, ok := strings.CutPrefix(out.String(), "\x1b]52;c;")
@@ -86,7 +112,7 @@ func TestClipboardTerminalFallbackNeverClaimsConfirmedCopy(t *testing.T) {
 		t.Fatalf("wrong fallback ticket: %v", err)
 	}
 	want := errors.New("fixture terminal output failed")
-	status, err = copyTicketWithTerminal(t.Context(), rejectingClipboardWriter{want}, ticket, lookup, func() bool { return true })
+	status, err = copyTicketWithTerminal(t.Context(), rejectingClipboardWriter{want}, ticket, nil, lookup, func() bool { return true })
 	if status != "" || !errors.Is(err, want) {
 		t.Fatalf("lost fallback write error: %q / %v", status, err)
 	}
@@ -108,7 +134,7 @@ func TestClipboardNativeWriteFallsBackOnlyWhenNeeded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
 			var out bytes.Buffer
-			status, err := copyTicketUsing(t.Context(), &out, ticket, func(data string) (bool, error) {
+			status, err := copyTicketUsing(t.Context(), &out, ticket, func(_ context.Context, data string) (bool, error) {
 				roundTrip, err := readTicket(strings.TrimSpace(data))
 				if err != nil || roundTrip.Claims.SDP != ticket.Claims.SDP {
 					t.Fatalf("unexpected native payload: %v", err)

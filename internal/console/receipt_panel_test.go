@@ -39,7 +39,7 @@ func TestReceiptPanelHandoffHonorsSelectedAuthorization(t *testing.T) {
 		{name: "interactive SSH done", phase: "ready", interactive: true, links: 1, err: errBack},
 		{name: "review right before handoff", phase: "ready", review: true, input: "/link\nfirst SSH input\n", ticks: 1, links: 1, wanted: "已连接 · 回车打开 SSH 终端"},
 		{name: "return in disconnected review", phase: "disconnected", review: true, input: "b\n", ticks: 1, err: errBack, wanted: reconnectNotice},
-		{name: "copy just once on review", phase: "waiting", review: true, copy: true, input: "unknown\nv\nb\n", ticks: 3, polls: 1, copies: 1, err: errBack, wanted: "输入 c 复制回执"},
+		{name: "copy just once on review", phase: "waiting", review: true, copy: true, input: "unknown\nv\nb\n", ticks: 3, polls: 1, copies: 1, err: errBack, wanted: "请输入页面列出的快捷键"},
 		{name: "missing receipt", phase: "waiting", err: os.ErrNotExist},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

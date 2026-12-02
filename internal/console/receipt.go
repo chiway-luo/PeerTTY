@@ -7,80 +7,110 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"peertty/internal/active"
 	"peertty/internal/grant"
 	"peertty/internal/transport"
 )
 
-func (t *Console) drawReceipt(ctx context.Context, st active.State, answer grant.Ticket, copyOn, show bool) error {
+// Keep the keyboard local to this panel. OpenSSH takes the same descriptor on
+// approval, so a pending menu read must never outlive the panel.
+type receiptMenu struct {
+	keys    receiptKeys
+	review  bool
+	subpage bool // Enter on the details or full-text page returns to the steps.
+}
+
+func (m *receiptMenu) acceptsInput(t *Console) bool {
+	return t.in != nil && (t.terminalUI() || m.review)
+}
+
+func (t *Console) showReceipt(ctx context.Context, menu *receiptMenu, st active.State, answer grant.Ticket, copyOn, text bool) error {
+	menu.subpage = false
 	t.clearPage()
+	if t.terminalUI() && menu.acceptsInput(t) {
+		status := t.guideCopyStatus(ctx, "回执", answer, copyOn)
+		fmt.Fprint(t.pageOut(), t.view().receiptGuide(st, answer, status, menu.review))
+		return nil
+	}
+
+	// File and pipe callers exchange the path or the full signed text directly.
 	t.line("回执中的直连地址 ·", transport.CountCandidates(answer.Claims.SDP))
 	if !t.fullScreen {
 		t.line("回执文件 ", st.Exchange)
 	}
-	if err := t.shareTicket(ctx, "回执", answer, copyOn, show); err != nil {
+	if err := t.shareTicket(ctx, "回执", answer, copyOn, text); err != nil {
 		return err
 	}
-	// Keep the path and actions below even a screenful of signed text.
 	if t.fullScreen {
 		t.line("回执文件 ", st.Exchange)
 	}
 	t.line("有效至   ", st.Deadline.Local().Format("01-02 15:04"))
 	showSessionIdentity(t.pageOut(), "本机", answer.Claims.Issuer, answer.Claims.DeviceName)
-	t.line("将回执发给被控方。")
+	switch st.Phase {
+	case "waiting":
+		t.line("将回执发给被控方。")
+	case "disconnected":
+		t.line(reconnectNotice)
+	case "ready":
+		t.line("直连已建立。")
+	}
+	if menu.acceptsInput(t) {
+		t.line("c 复制回执，v 显示全文，d 查看详情，b 返回。")
+		fmt.Fprint(t.out, t.view().composer(receiptEnter(st), "输入快捷键后按回车"))
+	} else if st.Phase == "waiting" {
+		t.line(waitForApprovalAndRoute + "。")
+	}
 	return nil
 }
 
-func (t *Console) receiptPrompt(st active.State) {
-	v := t.view()
-	label := waitForApprovalAndRoute
-	hint := "回车复制回执，或输入快捷键后回车"
-	if st.Phase == "ready" {
-		label = "已连接 · 回车打开 SSH 终端"
-		hint = "输入快捷键后回车"
-	} else if st.Phase == "disconnected" {
-		label = reconnectNotice
-	}
-	var row string
-	for _, label := range []string{"c 复制回执", "v 显示全文", "b 返回"} {
-		button := v.key(label)
-		if row != "" && ansi.StringWidth(row+"  "+button) > v.width {
-			t.line(row)
-			row = ""
-		}
-		if row != "" {
-			row += "  "
-		}
-		row += button
-	}
-	t.line(row)
-	fmt.Fprint(t.out, v.composer(label, hint))
-}
-
-func (t *Console) receiptAction(ctx context.Context, keys *receiptKeys, st active.State, answer grant.Ticket) (open bool, err error) {
-	cmd, ok, err := keys.poll(t.in)
+func (t *Console) receiptAction(ctx context.Context, menu *receiptMenu, st active.State, answer grant.Ticket) (open bool, err error) {
+	cmd, ok, err := menu.keys.poll(t.in)
 	if !ok || err != nil {
 		return false, err
 	}
-	switch strings.ToLower(cmd) {
+	cmd = strings.ToLower(cmd)
+	switch cmd {
 	case "b", "/back", "q":
 		return false, errBack
-	case "/link":
-		return st.Phase == "ready", nil
-	case "", "c", "/copy", "v":
-		if cmd == "" && st.Phase == "ready" {
+	case "":
+		if menu.subpage {
+			return false, t.showReceipt(ctx, menu, st, answer, false, false)
+		}
+		if st.Phase == "ready" {
 			return true, nil
 		}
-		copyOn := !strings.EqualFold(cmd, "v")
-		if err := t.drawReceipt(ctx, st, answer, copyOn, !copyOn); err != nil {
-			return false, err
+		fallthrough
+	case "c", "/copy":
+		return false, t.showReceipt(ctx, menu, st, answer, true, false)
+	case "v", "d":
+		t.clearPage()
+		menu.subpage = true
+		v := t.view()
+		footer := v.actionKey(receiptBack(st))
+		if cmd == "v" {
+			if err := t.shareTicket(ctx, "回执", answer, false, true); err != nil {
+				return false, err
+			}
+			footer = v.actionKey("d 回执文件路径") + "  " + footer
+		} else {
+			t.showReceiptDetails(st, answer)
 		}
-	default:
-		t.line("输入 c 复制回执，v 显示全文，或 b 返回。")
+		fmt.Fprint(t.pageOut(), v.composer("回车返回回执页", footer))
+		return false, nil
+	case "/link":
+		if st.Phase == "ready" {
+			return true, nil
+		}
 	}
-	t.receiptPrompt(st)
+	t.clearPage()
+	v := t.view()
+	menu.subpage = false
+	if cmd == "/link" {
+		t.notice("33", "!", "直连建立后可打开 SSH 终端。")
+	} else {
+		t.notice("33", "!", "请输入页面列出的快捷键。")
+	}
+	fmt.Fprint(t.pageOut(), v.receiptGuide(st, answer, "", menu.review))
 	return false, nil
 }
 
@@ -105,14 +135,13 @@ func (t *Console) controlPanel(ctx context.Context, st active.State, text, revie
 func (t *Console) receiptPanel(ctx context.Context, st active.State, text, review bool, tick <-chan time.Time, services receiptPanelServices) error {
 	t.section = "控制端回执"
 	defer t.setActivity("")
-	var keys receiptKeys
+	menu := receiptMenu{review: review}
 	var answer *grant.Ticket
 	var lastPhase string
 	var ticks int
 	for {
-		panel := st.Exchange != "" && (st.Phase == "waiting" || review && (st.Phase == "ready" || st.Phase == "disconnected"))
-		readKeys := (t.terminalUI() || review) && t.in != nil
-		if !review && st.Phase == "ready" {
+		panel := st.Exchange != "" && (st.Phase == "waiting" || menu.review && (st.Phase == "ready" || st.Phase == "disconnected"))
+		if !menu.review && st.Phase == "ready" {
 			t.setActivity("")
 			t.clearPage()
 			t.notice("32", "●", "直连已建立 · "+st.Route)
@@ -125,8 +154,14 @@ func (t *Console) receiptPanel(ctx context.Context, st active.State, text, revie
 			t.line("控制会话已结束。授权期内可再次输入 /link。")
 			return nil
 		}
+		if t.fullScreen {
+			label, clock := waitLabel(st), grantClock(st)
+			if st.Phase == "ready" {
+				clock = strings.TrimSpace("已连接  " + clock)
+			}
+			t.setStatusRow(label, clock)
+		}
 		if st.Phase != lastPhase || panel && answer == nil {
-			t.setActivity(waitLabel(st))
 			switch {
 			case panel:
 				first := answer == nil
@@ -137,13 +172,14 @@ func (t *Console) receiptPanel(ctx context.Context, st active.State, text, revie
 					}
 					answer = &value
 				}
-				if err := t.drawReceipt(ctx, st, *answer, first && t.autoCopy, first && !t.autoCopy && (text || t.interactive)); err != nil {
-					return err
-				}
-				if readKeys {
-					t.receiptPrompt(st)
-				} else {
-					t.line(waitForApprovalAndRoute + "。可在另一个菜单输入 /receipt 再次复制回执。")
+				// A status update must not change Enter on a details page into
+				// an SSH login. The status row can change above the user's text.
+				if !menu.subpage {
+					if err := t.showReceipt(ctx, &menu, st, *answer, first && t.autoCopy, first && !t.autoCopy && (text || t.interactive)); err != nil {
+						return err
+					}
+				} else if !t.fullScreen {
+					t.line(phaseName(st) + " · 回车返回回执页")
 				}
 			case st.Phase == "disconnected":
 				return reconnectingGrant{id: st.ID}
@@ -173,13 +209,17 @@ func (t *Console) receiptPanel(ctx context.Context, st active.State, text, revie
 				return errors.New("本次授权已结束")
 			}
 		}
-		if panel && fresh.Phase == st.Phase && readKeys {
-			open, err := t.receiptAction(ctx, &keys, st, *answer)
+		// In review mode a submitted command belongs to the page that named
+		// it, even if approval arrived during this tick. An automatic handoff
+		// leaves the keyboard untouched for SSH as soon as the route is ready.
+		reviewUpdate := menu.review && (fresh.Phase == "ready" || fresh.Phase == "disconnected")
+		if panel && (fresh.Phase == st.Phase || reviewUpdate) && menu.acceptsInput(t) {
+			open, err := t.receiptAction(ctx, &menu, st, *answer)
 			if err != nil {
 				return err
 			}
 			if open {
-				review = false
+				menu.review = false
 			}
 		}
 		st = fresh

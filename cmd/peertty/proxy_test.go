@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"peertty/internal/active"
+	"peertty/internal/console"
 	"peertty/internal/grant"
 	"peertty/internal/localssh"
 	"peertty/internal/session"
@@ -27,6 +28,10 @@ import (
 
 // OpenSSH starts this test binary as its real ProxyCommand subprocess.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == console.ClipboardOwnerCommand {
+		main()
+		os.Exit(0)
+	}
 	if os.Getenv("PEERTTY_TEST_PROXY") == "1" && len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "menu", "host", "connect", "link", "_link-proxy", active.Command:

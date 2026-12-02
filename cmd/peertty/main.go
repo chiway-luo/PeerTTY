@@ -144,6 +144,11 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	switch args[0] {
+	case console.ClipboardOwnerCommand:
+		if err := parse(); err != nil {
+			return err
+		}
+		return console.ServeClipboardOwner(ctx, os.Stdin, os.Stdout)
 	case active.Command:
 		return active.Main(ctx)
 	case "_link-proxy":

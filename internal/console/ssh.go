@@ -60,7 +60,7 @@ func (t *Console) checkSSH(ctx context.Context, host bool, inspect func() locals
 			t.option("3", "修改本机 SSH 端口")
 		}
 		t.option("0", "返回主菜单")
-		choice, err := t.prompt(ctx, "选择 > ")
+		choice, err := t.prompt(ctx, "输入操作编号 > ")
 		if err != nil {
 			return err
 		}

@@ -205,7 +205,8 @@ func (t *Console) hostPanel(ctx context.Context, st active.State, spin, poll <-c
 					return err
 				}
 				if guide {
-					t.hostDetailsPrompt()
+					v := t.view()
+					fmt.Fprint(t.out, v.composer("回车返回配对步骤", v.actionKey("d 邀请文件路径")+"  "+v.actionKey("b 返回菜单")))
 					continue
 				}
 			default:
@@ -320,7 +321,8 @@ func (t *Console) drawLiveHost(st active.State) {
 		t.line(st.Note)
 	}
 	if t.terminalUI() {
-		fmt.Fprint(t.pageOut(), v.composer("输入面板命令", v.muted("b 返回  q 撤销并关闭全部终端")))
+		fmt.Fprint(t.pageOut(), v.actionKeys("b 返回菜单并保留授权", "q 撤销并关闭全部终端"))
+		fmt.Fprint(t.out, v.composer("输入快捷键后按回车", ""))
 	}
 }
 
@@ -343,9 +345,8 @@ func (t *Console) hostInputPrompt(st active.State, offer grant.Ticket, pending *
 		return
 	}
 	t.setStatusRow("回执已核验 · 等待本机批准", grantClock(st))
-	v := t.view()
-	if t.terminalUI() && (v.height < 18 || v.width < 32) {
-		t.showCompactHostApproval(v, offer, *pending)
+	if t.terminalUI() {
+		fmt.Fprint(t.pageOut(), t.view().hostApproval(offer, *pending))
 		return
 	}
 	showSessionIdentity(t.pageOut(), "请求控制的设备", pending.Claims.Issuer, pending.Claims.DeviceName)
@@ -359,12 +360,7 @@ func (t *Console) hostInputPrompt(st active.State, offer grant.Ticket, pending *
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		fmt.Fprintln(t.out, "登录后，对方可以按该账号已有的 sudo 规则执行管理员命令。")
 	}
-	if !t.terminalUI() {
-		fmt.Fprint(t.out, "y 批准本次连接，r 重选回执，q 撤销 > ")
-		return
-	}
-	fmt.Fprint(t.pageOut(), v.hostKeys("y 批准本次连接", "r 重选回执", "q 撤销本次授权"))
-	fmt.Fprint(t.out, v.composer("核对设备后输入选择", "按回车确认"))
+	fmt.Fprint(t.out, "y 批准本次连接，r 重选回执，q 撤销 > ")
 }
 
 // The two reserved rows leave the cursor and any partially typed duration in place.

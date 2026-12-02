@@ -252,7 +252,8 @@ func instrument(path string, src []byte) ([]byte, []outcome, error) {
 		case *ast.CommClause:
 			add(s.Colon+1, " "+probe(s.Pos(), "select arm", false)+"(); ")
 		case *ast.BranchStmt:
-			if s.Tok == token.FALLTHROUGH || s.Tok == token.GOTO {
+			// A fallthrough enters the next arm at its ordinary entry probe.
+			if s.Tok == token.GOTO {
 				instrumentErr = fmt.Errorf("unsupported %s at %s", s.Tok, fs.Position(s.Pos()))
 			}
 		}
@@ -388,6 +389,19 @@ func poll(ch <-chan int) {
 	default:
 	}
 }
+func through(n int) int {
+	hits := 0
+	switch n {
+	case 1:
+		hits++
+		fallthrough
+	case 2:
+		hits++
+	default:
+		return -1
+	}
+	return hits
+}
 `,
 		"fixture_test.go": `package fixture
 import "testing"
@@ -399,6 +413,7 @@ func TestKnown(t *testing.T) {
 	poll(ch)
 	ch <- 1
 	poll(ch)
+	if through(1)!=2 {t.Fatal("fallthrough semantics")}
 }
 `,
 	} {
@@ -410,7 +425,7 @@ func TestKnown(t *testing.T) {
 	if err := measure(dir, &out); err != nil {
 		return err
 	}
-	if !strings.Contains(out.String(), "TOTAL 13/17 ") ||
+	if !strings.Contains(out.String(), "TOTAL 15/20 ") ||
 		strings.Count(out.String(), "operand true") != 2 ||
 		!strings.Contains(out.String(), "switch no match") ||
 		!strings.Contains(out.String(), "if true") {

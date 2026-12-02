@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,6 +30,31 @@ func sshMenuInput(t *testing.T, input string) (*os.File, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	return f, &bytes.Buffer{}
+}
+
+func TestHostReadyRechecksBannerOnTheConfiguredPort(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for _, banner := range []string{"not SSH\r\n", "SSH-2.0-check_fixture\r\n"} {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(conn, banner)
+			_ = conn.Close()
+		}
+	}()
+	in, out := sshMenuInput(t, "2\n")
+	menu := Console{Settings: Settings{SSHPort: listener.Addr().(*net.TCPAddr).Port}, in: in, out: out}
+	state, err := menu.hostReady(t.Context())
+	if err != nil || !state.Ready || state.Closed || !strings.Contains(out.String(), "未收到 SSH 标识") ||
+		!strings.Contains(state.Message, listener.Addr().String()) {
+		t.Fatalf("rechecked host = %+v, %v; output %q", state, err, out.String())
+	}
 }
 
 func TestSSHMenuAdminRestartKeepsSettingsWithoutGrant(t *testing.T) {

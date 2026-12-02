@@ -11,7 +11,7 @@ sudo apt update &&
 sudo apt install peertty
 ```
 
-软件源配置内嵌 APT 公钥，指纹为 `CA3D 08AE 398A 9873 A155 6DA9 0CDE C356 2B01 5AED`。安装 v0.6.4 后，`peertty --version` 显示 `PeerTTY 0.6.4`。[软件源配置](https://chiway-luo.github.io/PeerTTY/peertty.sources)
+软件源配置内嵌 APT 公钥，指纹为 `CA3D 08AE 398A 9873 A155 6DA9 0CDE C356 2B01 5AED`。运行 `peertty --version` 查看已安装版本。[软件源配置](https://chiway-luo.github.io/PeerTTY/peertty.sources)
 
 ## 安装和启动
 
@@ -41,8 +41,8 @@ sudo dnf --setopt=localpkg_gpgcheck=1 install "./peertty.$(uname -m).rpm"
 
 ## 用 Linux 控制另一台设备
 
-1. 两端安装 0.5.0 或兼容新版，请对方选 `2` 并把邀请私发给你。粘贴邀请并回车，或输入 `/paste` 读取剪贴板。收到文件时选 `1` 并输入文件路径。
-2. 输入单独收到的一次性配对码，核对被控设备名，回车采用邀请中的账号，把回执发回同一私聊。如果屏幕提示“回车使用本次授权登录”，对方核对设备并输入 `y` 后即可直接登录。要使用已有 SSH 凭据，可在账号栏输入 `/ssh`。
+1. 请被控方运行 PeerTTY，选 `2` 并把邀请私发给你。粘贴邀请并回车，或输入 `/paste` 读取剪贴板。收到文件时选 `1` 并输入文件路径。
+2. 输入单独收到的一次性配对码，核对被控设备名，回车采用邀请中的账号。进入回执页后，输入 `c` 再按回车，看到“已复制到系统剪贴板”就切到同一私聊，按 `Ctrl+V` 粘贴发送。与对方核对本次会话指纹。对方输入 `y` 批准后，直连成功即打开 SSH。要使用已有 SSH 凭据，可在账号栏输入 `/ssh`。
 3. 在新窗口运行 `peertty link` 可同时打开多个终端，运行 `peertty cp` / `peertty sftp` 可传输文件。输入 `exit` 关闭当前窗口。脚本可执行 `peertty link -- hostname`。
 
 ## 允许对方控制这台 Linux 设备
@@ -53,7 +53,7 @@ sudo dnf --setopt=localpkg_gpgcheck=1 install "./peertty.$(uname -m).rpm"
 4. 粘贴回执或输入 `p`，核对控制设备名和授权范围，再输入 `y`。使用临时密钥时可登录页面列出的账号。选择系统 SSH 时，可登录账号由本机 SSH 策略决定。对方可在有效期内打开多个 SSH 终端或传输文件。
 5. 关闭菜单后授权继续计时。重新运行 `peertty` 可看到状态与终端数，`/host` 回到被控面板。面板中按 `q`，或在任意终端运行 `peertty revoke`，可撤销并断开全部窗口。
 
-桌面 Linux 使用 Wayland 或 X11 的系统剪贴板。无桌面时，终端可能需要允许 OSC 52 复制。也可以输入 `v` 显示凭证，或发送邀请文件。
+桌面 Linux 优先直接写入 Wayland 或 X11 剪贴板，也可使用已安装的 `wl-copy`、`xclip` 或 `xsel`。在 Ubuntu 终端接收邀请或回执时可按 `Ctrl+Shift+V`，再按回车。若显示“终端未确认复制”且无法粘贴，输入 `v` 再回车，手动复制含首尾标记的全文，或用 `d` 找到文件发送。
 
 同一设备同一时间只能占用一个角色。已有被控授权时，再选 `2` 可回到原邀请。要换控制方或切换角色，先执行 `peertty revoke`。
 

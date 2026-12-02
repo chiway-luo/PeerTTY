@@ -114,11 +114,11 @@ func TestReceiptLinkWhileWaitingAndInputEnd(t *testing.T) {
 	in, _ := sshMenuInput(t, "/link\n")
 	c := &Console{in: in, out: io.Discard}
 	st := active.State{Phase: "waiting"}
-	var keys receiptKeys
-	if open, err := c.receiptAction(t.Context(), &keys, st, grant.Ticket{}); open || err != nil {
+	var menu receiptMenu
+	if open, err := c.receiptAction(t.Context(), &menu, st, grant.Ticket{}); open || err != nil {
 		t.Fatalf("waiting receipt attempted a terminal: %t / %v", open, err)
 	}
-	if open, err := c.receiptAction(t.Context(), &keys, st, grant.Ticket{}); open || (err != nil && !errors.Is(err, io.EOF)) {
+	if open, err := c.receiptAction(t.Context(), &menu, st, grant.Ticket{}); open || (err != nil && !errors.Is(err, io.EOF)) {
 		t.Fatalf("closed input attempted a terminal: %t / %v", open, err)
 	}
 }

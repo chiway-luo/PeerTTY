@@ -18,7 +18,41 @@ import (
 	"time"
 
 	"peertty/internal/grant"
+	"peertty/internal/identitystate"
 )
+
+func TestStatusDistinguishesReleasedWorkerFromBrokenActiveProfile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile")
+	lease, err := grant.LeaseIdentity(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lease.Close() })
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := os.WriteFile(path+".active", []byte(fmt.Sprint(port)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Status(t.Context(), path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("locked profile hid the missing credential: %v", err)
+	}
+	if err := os.WriteFile(identitystate.RuntimePath(path, "control.key"), []byte("short"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Status(t.Context(), path); err == nil || !strings.Contains(err.Error(), "凭证无效") {
+		t.Fatalf("locked profile hid the damaged credential: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Status(t.Context(), path); !errors.Is(err, ErrInactive) {
+		t.Fatalf("stale discovery blocked the next session: %v", err)
+	}
+}
 
 func TestStatusCountdownUsesWorkerBudgetAfterWallClockRollback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -75,6 +75,26 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o lab/.lima/peertty-id
 
 测试把同一份旧设备密钥复制给两台虚拟机及第三个独立配置，验证前两者能打开两个 SSH 终端。第三个配置使用相同主机名和账号，输错配对码时无法生成回执。即使得到正确配对码，也无法替换已批准的回执或打开终端。脚本核对原来两个 shell 的 PID，反向测试还分别检查 SFTP 访问。结束授权后，新一轮会生成不同的会话密钥和配对码，并拒绝旧回执。
 
+## 在已登录的 SSH 窗口测试断网恢复
+
+启动两台靶机后，在项目根目录构建待测版本，再运行矩阵。
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=readonly -trimpath -o lab/.lima/peertty-recovery-arm64 ./cmd/peertty
+./lab/ctl recovery-check --binary lab/.lima/peertty-recovery-arm64
+```
+
+用 `--case` 可单独运行表中的一项。每组先建立两个真实 SSH 窗口，再改变业务网关，核对远端 shell PID、后台进程和签名凭证。退出时恢复原实验网络。[双机实测记录](../docs/verification-2026-12-02.md)
+
+| 用例 | 会话中的故障与检查 |
+| --- | --- |
+| `asymmetric` | 在双 NAT 中轮流切断两个方向。两端均应显示正在重连，恢复后两窗读回原 PID。 |
+| `bursts` | 连续三次双向断网 3 秒，中间短暂通网。两个原窗口逐一读回排队命令的结果。 |
+| `remap` | 两侧 NAT 同时改写 UDP 源端口，阻断已知路径。恢复原端口映射后继续使用两个原窗口。 |
+| `weak` | 会话中切换至双向不等的高延迟、丢包、重复、乱序和限速。第三个 SSH 连接发送 8 KiB 二进制数据并逐字节校验回显。 |
+| `stale-flow` | 只丢弃设备向工程师发送的原 UDP 地址与端口组合。旧规则持续生效时，两窗应改走其他端口，再验证新登录及网关丢包计数。 |
+| `tcp` | 建链前双向封锁 UDP，工程师端只允许 TCP 出站。已建立的 TCP 连接经历 3 秒断网后继续使用两个原窗口。 |
+
 ## 验证换网后沿用原授权
 
 先启动两台靶机，在项目根目录构建并运行。
@@ -82,12 +102,13 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o lab/.lima/peertty-id
 ```sh
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o lab/.lima/peertty-roam-linux-arm64 ./cmd/peertty
 ./lab/ctl roam-check --binary lab/.lima/peertty-roam-linux-arm64
+./lab/ctl roam-check --binary lab/.lima/peertty-roam-linux-arm64 --long-outage
 ./lab/ctl roam-check --binary lab/.lima/peertty-roam-linux-arm64 --before-connect
 ```
 
 `roam-check` 先打开两个 SSH 窗口。被控端移除 `eth0` 的旧地址，切换到 `roam0`、新子网和独立 NAT 出口。测试在两窗读回原 shell PID，再通过新的 SSH 登录检查设备地址。随后控制端断网 26 秒并换网，测试核对双方后台监听端口及邀请、回执文件的哈希，最后撤销授权并检查新登录被拒绝。
 
-加上 `--before-connect` 后，测试在被控端批准前断开旧网，等到批准满一分钟才接入新网，随后验证首次 SSH 登录和原授权自然到期。测试网关允许外部地址联系本机已经使用过的 UDP 映射。两种测试退出时都会恢复原实验网络。
+加上 `--long-outage` 后，控制端断网 75 秒，测试核对两端都已关闭卡住的终端，再在断网期间发起一次登录并等待新网络接通。加上 `--before-connect` 则在被控端批准前断开旧网，等到批准满一分钟才接入新网，随后验证首次 SSH 登录和原授权自然到期。测试网关允许外部地址联系本机已经使用过的 UDP 映射。退出时恢复原实验网络。
 
 ## 切换网络
 
@@ -102,6 +123,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o lab/.lima/peertty-roam-linux-a
 | `clean` | 正常转发 | 正常转发 |
 | `extreme` | 延迟 300 ± 80 ms，丢包 12%，限速 256 kbit/s，重复 1%，乱序 4% | 延迟 650 ± 150 ms，丢包 22%，限速 96 kbit/s，重复 2%，乱序 8% |
 | `one-way` | 正常转发 | 丢包 100% |
+| `one-way-reverse` | 丢包 100% | 正常转发 |
 | `udp-blocked` | 丢弃 UDP，允许 TCP 和 ICMP | 同左 |
 | `offline` | 丢包 100% | 丢包 100% |
 
