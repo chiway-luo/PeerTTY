@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,12 +69,55 @@ func TestInformationalCommands(t *testing.T) {
 		}
 	}
 	for _, arg := range []string{"help", "--help", "-h"} {
-		if out, err := commandOutput(t, arg); err != nil || !strings.Contains(out, "peertty link") {
-			t.Fatalf("%s did not list the session commands: %v", arg, err)
+		if out, err := commandOutput(t, arg); err != nil || !strings.Contains(out, "peertty link") || !strings.Contains(out, "peertty --licenses") {
+			t.Fatalf("%s did not list the expected commands: %v", arg, err)
 		}
 	}
 	if out, err := commandOutput(t, "doctor", "-stun", "none", "-require-mapping"); err == nil || !strings.Contains(out, "映射候选 0") {
 		t.Fatalf("offline diagnostic: %q, %v", out, err)
+	}
+}
+
+func TestLicenses(t *testing.T) {
+	for _, arg := range []string{"--licenses", "licenses"} {
+		out, err := commandOutput(t, arg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"LICENSE", "THIRD_PARTY_NOTICES.txt"} {
+			data, err := os.ReadFile(filepath.Join("..", "..", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(data) == 0 || !strings.Contains(out, strings.TrimSpace(string(data))) {
+				t.Errorf("%s did not print the complete %s", arg, name)
+			}
+		}
+	}
+	if out, err := commandOutput(t, "--licenses", "extra"); err == nil || out != "" {
+		t.Fatal("--licenses accepted extra arguments")
+	}
+}
+
+func TestThirdPartyNoticesCoverGoMod(t *testing.T) {
+	data, err := exec.Command("go", "mod", "edit", "-json").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mod struct {
+		Require []struct{ Path, Version string }
+	}
+	if err := json.Unmarshal(data, &mod); err != nil {
+		t.Fatal(err)
+	}
+	out, err := commandOutput(t, "--licenses")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range mod.Require {
+		if !strings.Contains(out, dep.Path+" "+dep.Version+" ") {
+			t.Errorf("update THIRD_PARTY_NOTICES.txt for %s %s", dep.Path, dep.Version)
+		}
 	}
 }
 

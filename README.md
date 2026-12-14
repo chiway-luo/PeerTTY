@@ -56,3 +56,9 @@ PeerTTY 通过原生 OpenSSH 连接开发机与待调试的现场设备或测试
 | 查看授权状态、重开终端、传文件或撤销 | [管理一次授权](docs/usage.md#重开终端查看状态和撤销) |
 | 从 Agent 运行远端命令或在脚本中配对 | [Agent 远程调试](docs/usage.md#用-agent-远程调试) · [命令行配对](docs/usage.md#脚本用法) |
 | 复测覆盖率或验证网络行为 | [单元测试与覆盖率](docs/testing.md) · [双机网络实验](lab/README.md) |
+
+## 许可证
+
+PeerTTY 采用 [Apache License 2.0](LICENSE)。各第三方依赖保留原有许可证，版本、版权声明和许可全文见[第三方许可声明](THIRD_PARTY_NOTICES.txt)。
+
+从本版源码构建后，运行 `peertty --licenses` 即可离线查看两份文件。

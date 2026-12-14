@@ -2,6 +2,7 @@ name: peertty
 version: ${PEERTTY_VERSION}
 arch: ${PEERTTY_ARCH}
 platform: linux
+license: Apache-2.0
 release: 1
 section: net
 priority: optional

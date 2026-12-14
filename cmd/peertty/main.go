@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"peertty"
 	"peertty/internal/active"
 	"peertty/internal/bridge"
 	"peertty/internal/console"
@@ -30,6 +31,7 @@ var version = "dev"
 const usage = `PeerTTY — peer-to-peer direct SSH for Windows, macOS and Linux
   peertty             打开终端菜单，选择控制设备或允许被控制
   peertty --version   显示程序版本
+  peertty --licenses  离线查看项目许可证和第三方许可声明
   peertty link        [-t] [-- 远端命令及参数] 打开已授权设备的 SSH 终端，-t 为命令分配交互终端
   peertty cp          [-r] <源路径>... <目标路径> 通过已授权直连传输文件（远端路径以 : 开头，如 :/var/log/syslog ./）
   peertty sftp        [-b 批处理文件] [传输选项...] 通过已授权直连打开 SFTP
@@ -132,6 +134,12 @@ func run(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(os.Stdout, "PeerTTY", version)
 		return nil
+	}
+	if args[0] == "--licenses" || args[0] == "licenses" {
+		if len(args) != 1 {
+			return errors.New("许可查询不接受其他参数")
+		}
+		return peertty.WriteLicenses(os.Stdout)
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	parse := func() error {

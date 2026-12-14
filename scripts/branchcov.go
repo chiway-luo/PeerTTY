@@ -63,7 +63,7 @@ func run() error {
 			return err
 		}
 		top, _, _ := strings.Cut(rel, string(filepath.Separator))
-		if top != "cmd" && top != "internal" {
+		if rel != "." && top != "cmd" && top != "internal" {
 			return fmt.Errorf("Go package outside copied project roots: %s", path)
 		}
 	}
@@ -77,7 +77,7 @@ func run() error {
 			return err
 		}
 	}
-	for _, name := range []string{"go.mod", "go.sum"} {
+	for _, name := range []string{"go.mod", "go.sum", "licenses.go", "LICENSE", "THIRD_PARTY_NOTICES.txt"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			return err
