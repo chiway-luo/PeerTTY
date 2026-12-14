@@ -130,10 +130,13 @@ def exercise(binary, backend):
         control.act("?", "全部操作")
         control.act("/status", "当前没有有效")
         control.act("3", "STUN 服务")
+        control.act("1", "auto 使用默认服务")
         control.act("invalid", "STUN 地址应为")
-        control.act("none", "本机 SSH 端口")
+        control.act("none", "连接设置已应用")
+        control.act("2", "回车保留当前端口")
         control.act("65536", "请输入 1–65535")
         control.act("", "连接设置已应用")
+        control.act("0", "选择角色")
         control.act("5", "SSH 服务可用")
         control.act("", "选择角色")
         host.act("2", "授权时长")
@@ -153,7 +156,7 @@ def exercise(binary, backend):
         control.act("bad user", "请输入有效的 SSH 用户名")
         control.act("fixture", "SSH 登录私钥路径")
         first = control.act("", "回车复制回执")
-        assert "将回执私发给被控方" in first and "等待被控方批准" in first
+        assert "将回执私发给被控方" in first and "等待直连" in first
         assert "自动登录 SSH" in first and "-----BEGIN" not in first
         fingerprint = re.search(r"[0-9a-f]{4}(?:-[0-9a-f]{4}){3}", first).group()
         control.act("d", "回车返回回执页")

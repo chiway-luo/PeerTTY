@@ -26,8 +26,16 @@ func (n *roamingNet) ListenUDP(network string, addr *net.UDPAddr) (transport.UDP
 	if err != nil {
 		return nil, err
 	}
-	return n.roam.socket(conn, true), nil
+	var bound netip.AddrPort
+	if addr != nil && len(addr.IP) > 0 && !addr.IP.IsUnspecified() {
+		if local, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+			bound = normalizeAddrPort(local.AddrPort())
+		}
+	}
+	return n.roam.newSocket(conn, true, bound), nil
 }
+
+type interfaceReader func([]byte) (int, net.Addr, int, error)
 
 type roamPacket struct {
 	data []byte
@@ -37,6 +45,7 @@ type roamPacket struct {
 type roamSocket struct {
 	transport.UDPConn
 	owner *roaming
+	bound netip.AddrPort // wildcard sockets obtain the NIC from each validated reply
 	queue chan roamPacket
 	read  *deadline.Deadline
 	done  chan struct{}
@@ -44,8 +53,17 @@ type roamSocket struct {
 }
 
 func (r *roaming) socket(conn transport.UDPConn, candidate bool) *roamSocket {
-	s := &roamSocket{UDPConn: conn, owner: r, done: make(chan struct{})}
+	return r.newSocket(conn, candidate, netip.AddrPort{})
+}
+
+func (r *roaming) newSocket(conn transport.UDPConn, candidate bool, bound netip.AddrPort) *roamSocket {
+	s := &roamSocket{UDPConn: conn, owner: r, done: make(chan struct{}), bound: bound}
 	if candidate {
+		if bound.IsValid() {
+			r.mu.Lock()
+			r.sockets[s.bound] = s
+			r.mu.Unlock()
+		}
 		s.queue = make(chan roamPacket, 128)
 		s.read = deadline.New()
 	}
@@ -55,8 +73,19 @@ func (r *roaming) socket(conn transport.UDPConn, candidate bool) *roamSocket {
 
 func (s *roamSocket) pump() {
 	buf := make([]byte, 65535)
+	read := func(b []byte) (int, net.Addr, int, error) {
+		n, addr, err := s.UDPConn.ReadFrom(b)
+		return n, addr, 0, err
+	}
+	// The kernel chooses the NIC for a wildcard recovery socket anew for
+	// each destination. Attribute the validated response, not the socket.
+	if udp, ok := s.UDPConn.(*net.UDPConn); ok && !s.bound.IsValid() {
+		if observed := packetInterfaceReader(udp); observed != nil {
+			read = observed
+		}
+	}
 	for {
-		n, addr, err := s.UDPConn.ReadFrom(buf)
+		n, addr, ifIndex, err := read(buf)
 		if err != nil {
 			select {
 			case <-s.done:
@@ -72,7 +101,7 @@ func (s *roamSocket) pump() {
 			continue
 		}
 		if bytes.HasPrefix(buf[:n], []byte(roamMagic)) {
-			s.owner.receive(wirePath{s, normalizeAddrPort(from.AddrPort())}, buf[:n])
+			s.owner.receiveOn(wirePath{s, normalizeAddrPort(from.AddrPort())}, buf[:n], ifIndex)
 		} else if s.queue != nil {
 			s.deliver(buf[:n], from)
 		}
@@ -148,6 +177,17 @@ func (s *roamSocket) Close() error {
 	var err error
 	s.once.Do(func() {
 		close(s.done)
+		if s.bound.IsValid() {
+			r := s.owner
+			r.mu.Lock()
+			if r.sockets[s.bound] == s {
+				delete(r.sockets, s.bound)
+			}
+			if r.standby.socket == s {
+				r.standby = wirePath{}
+			}
+			r.mu.Unlock()
+		}
 		if s.read != nil {
 			s.read.Set(time.Time{})
 		}

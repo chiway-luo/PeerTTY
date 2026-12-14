@@ -130,6 +130,9 @@ func (t *Console) menuChoiceWith(ctx context.Context, page menuPage, status func
 	var last active.State
 	var statusErr error
 	if page != helpPage {
+		if t.interactive && t.fullScreen {
+			fmt.Fprintln(t.out, v.margin+"正在读取本机授权状态…")
+		}
 		last, statusErr = status(ctx, t.KeyPath)
 	}
 	syncActivity := func(st active.State) {

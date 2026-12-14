@@ -21,12 +21,13 @@ PeerTTY 通过原生 OpenSSH 连接开发机与待调试的现场设备或测试
 - **Agent 远程调试。** 让 Agent 在已配对的开发机上执行 `peertty link -- hostname` 核对目标，再运行远端测试，读取输出和退出码。[查询服务与取回日志](docs/usage.md#用-agent-远程调试)
 
 <p align="center">
-  <img src="assets/peertty-menu.png" width="780" alt="PeerTTY v0.6.5 主菜单，当前待配对，可选择控制设备或允许被控制">
+  <img src="assets/peertty-menu.png" width="780" alt="PeerTTY v0.6.6 主菜单，当前待配对，可选择控制设备或允许被控制">
 </p>
 
 ## 为什么用 PeerTTY
 
 - **终端流量直接在两端传输。** PeerTTY 优先尝试 UDP，可用 STUN 发现出口映射，也可通过支持 UPnP 的网关临时映射 UDP 端口。UDP 暂未连通时，只要一端能访问另一端凭证中的 TCP 监听地址，就能尝试通过 TCP 直连。设备无需向公网开放 SSH 的 22 端口。
+- **多网卡自动选路。** 开着 VPN 时，默认并行尝试可用网卡。UDP 连接会验证备用线路，可用 `peertty status` 查看当前和备用网卡。[查看网络自检结果](docs/usage.md#两端都在私网时)
 - **设备方决定谁能连、能连多久。** 两端为本次配对生成签名密钥。被控方通过独立渠道交付一次性配对码，在本机批准回执。授权到期或被撤销时，同一授权下的终端和文件传输一起断开。
 
 > 如果 UDP 打洞失败，两个网关又都拦截入站 TCP，双方需要先取得一条可达路径，例如接入同一个可路由的专网。PeerTTY 只使用直连。[排查直连失败](docs/usage.md#两端都在私网时)
@@ -35,7 +36,7 @@ PeerTTY 通过原生 OpenSSH 连接开发机与待调试的现场设备或测试
 
 ## 首次连接
 
-两端安装 PeerTTY 0.6.5，然后在终端运行 `peertty`。Debian / Ubuntu 可使用 APT，Fedora / RHEL 提供签名 RPM，macOS 和 Windows 提供原生安装包。[下载 v0.6.5](https://github.com/chiway-luo/PeerTTY/releases/tag/v0.6.5) · [APT 安装](docs/linux.md#通过-apt-安装) · [各平台安装指南](docs/install.md#获取安装包)
+两端安装 PeerTTY 0.6.6，然后在终端运行 `peertty`。Debian / Ubuntu 可使用 APT，Fedora / RHEL 提供签名 RPM，macOS 和 Windows 提供原生安装包。[下载 v0.6.6](https://github.com/chiway-luo/PeerTTY/releases/tag/v0.6.6) · [APT 安装](docs/linux.md#通过-apt-安装) · [各平台安装指南](docs/install.md#获取安装包)
 
 1. **被控方发邀请。** 选 `2 允许被控制`，设置授权时长（支持 `1–24` 小时或如 `30m`，默认 1 小时），把邀请私发给控制方，再通过电话或另一条已确认身份的渠道单独交付配对码。
 2. **控制方回执。** 在主菜单粘贴邀请，输入配对码并确认登录账号。按回执页提示把回执发回同一私聊，与被控方核对本次会话指纹。等待批准时按回车可重新复制回执，返回菜单后用 `/receipt` 找回。

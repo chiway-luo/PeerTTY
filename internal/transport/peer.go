@@ -42,10 +42,15 @@ type Peer struct {
 	tryUPnP     bool
 	mu          sync.Mutex
 	closed      bool
+	healthDone  chan struct{}
 	portMap     *portMapping
 	tcpMux      ice.TCPMux
 	startTCP    context.CancelFunc
 	noRoundTrip atomic.Bool
+	selectedTCP atomic.Bool
+	route       atomic.Pointer[string]
+	interfaces  map[string]string                    // gathered local address -> interface name
+	localBases  map[candidateEndpoint]netip.AddrPort // advertised endpoint -> interface-bound socket
 }
 
 type peerMode int
@@ -67,47 +72,66 @@ func NewGrant(parent context.Context, spec string) (*Peer, error) {
 }
 
 func newPeer(parent context.Context, spec string, mode peerMode) (*Peer, error) {
+	base, err := stdnet.NewNet()
+	if err != nil {
+		return nil, err
+	}
+	return newPeerOn(parent, spec, mode, base)
+}
+
+func newPeerOn(parent context.Context, spec string, mode peerMode, base piontransport.Net) (*Peer, error) {
 	urls, err := STUNServers(spec)
 	if err != nil {
 		return nil, err
 	}
+	var scopedSources stunSources
+	var network piontransport.Net = base
+	if _, native := base.(*stdnet.Net); native && strings.TrimSpace(spec) == "auto" {
+		if local := localSTUNInterfaces(base); len(local) > 1 {
+			urls, scopedSources = scopedSTUN(parent, urls, local, withDefaultLookup(platformScopedLookup()))
+			network = candidateInterfaceNet(base, local)
+		}
+	}
 	var config webrtc.Configuration
 	var settings webrtc.SettingEngine
+	// With a filter Pion gathers server-reflexive candidates concurrently
+	// from sockets bound to each eligible local address. An unfiltered agent
+	// uses wildcard sockets and can miss every exit except the default route.
+	settings.SetInterfaceFilter(func(string) bool { return true })
+	if _, native := base.(*stdnet.Net); native {
+		settings.SetIPFilter(candidateIPFilter(base))
+	}
+	if err := settings.SetICERenomination(webrtc.WithRenominationInterval(4 * time.Second)); err != nil {
+		return nil, err
+	}
 	var signaling *signalingNet
 	var roam *roaming
 	lifetime, cancel := context.WithCancelCause(parent)
 	refreshCtx, stopRefresh := context.WithCancel(parent)
-	if len(urls) > 0 || mode == reusableSession {
-		base, err := stdnet.NewNet()
+	if mode == reusableSession {
+		roam, err = newRoaming(lifetime)
 		if err != nil {
 			stopRefresh()
 			cancel(err)
 			return nil, err
 		}
-		var network piontransport.Net = base
-		if mode == reusableSession {
-			roam, err = newRoaming(lifetime)
-			if err != nil {
-				stopRefresh()
-				cancel(err)
-				return nil, err
-			}
-			network = &roamingNet{Net: network, roam: roam}
-		}
-		if len(urls) > 0 {
-			signaling = &signalingNet{Net: network, ctx: refreshCtx, interval: 15 * time.Second, retryDelay: time.Second}
-			network = signaling
-			config.ICEServers = []webrtc.ICEServer{{URLs: urls}}
-		}
-		settings.SetNet(network)
+		network = &roamingNet{Net: network, roam: roam}
+		roam.listen = base.ListenUDP
 	}
+	if len(urls) > 0 {
+		signaling = &signalingNet{Net: network, ctx: refreshCtx, interval: 15 * time.Second, retryDelay: time.Second, scopedSources: scopedSources}
+		if mode == networkDiagnostic {
+			signaling.attempts = &stunAttempts{}
+		}
+		network = signaling
+		config.ICEServers = []webrtc.ICEServer{{URLs: urls}}
+	}
+	settings.SetNet(network)
 	settings.SetSTUNGatherTimeout(gatherTimeout)
-	settings.SetICEMaxBindingRequests(32)
-	if mode == reusableSession {
-		// The signed deadline bounds the checklist. A validated path can appear
-		// even after the manual exchange or an initial extended outage.
-		settings.SetICEMaxBindingRequests(math.MaxUint16)
-	}
+	// The controller starts checks before its answer finishes gathering.
+	// A small fixed retry budget can expire before the host even sees it.
+	// Use the exchange timeout and signed lifetime for both types of session.
+	settings.SetICEMaxBindingRequests(math.MaxUint16)
 	// Negotiate SCTP initialization in the signed SDP when both peers support
 	// it. Handoff after DTLS then has no separate on-wire T1-init retry budget,
 	// while older peers fall back to standard SCTP INIT.
@@ -124,7 +148,7 @@ func newPeer(parent context.Context, spec string, mode peerMode) (*Peer, error) 
 	})
 	// Loopback only reaches a peer on the same machine. Keep it for offline
 	// and same-host checks, and omit it from tickets that cross a network.
-	settings.SetIncludeLoopbackCandidate(len(urls) == 0)
+	settings.SetIncludeLoopbackCandidate(!hasRemoteSTUN(urls))
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	exchangeWindow := 25 * time.Second
 	if deadline, ok := parent.Deadline(); ok {
@@ -134,7 +158,7 @@ func newPeer(parent context.Context, spec string, mode peerMode) (*Peer, error) 
 	// established route separately, after three missed keepalive intervals.
 	settings.SetICETimeouts(6*time.Second, exchangeWindow, iceKeepaliveInterval)
 	settings.SetSCTPMaxMessageSize(16 * 1024)
-	tcpMux, startTCP := newFallbackListener(lifetime)
+	tcpMux, startTCP := newFallbackListener(lifetime, base)
 	if tcpMux != nil {
 		settings.SetICETCPMux(tcpMux)
 	}
@@ -149,6 +173,7 @@ func newPeer(parent context.Context, spec string, mode peerMode) (*Peer, error) 
 		return nil, err
 	}
 	p := &Peer{pc: pc, ready: make(chan opened, 1), lifetime: lifetime, cancel: cancel, stopRefresh: stopRefresh, signaling: signaling, roam: roam, tcpMux: tcpMux, startTCP: startTCP, tryUPnP: mode != networkDiagnostic && hasRemoteSTUN(urls)}
+	p.interfaces = interfaceNames(base)
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		reportConnectionState(mode, state, stopRefresh, cancel)
 	})
@@ -176,7 +201,7 @@ func (p *Peer) Connected() bool {
 }
 
 func (p *Peer) CanRoam() bool {
-	if p.roam == nil || p.roam.keys.Load() == nil {
+	if p.roam == nil || p.roam.keys.Load() == nil || p.selectedTCP.Load() {
 		return false
 	}
 	select {
@@ -217,7 +242,11 @@ func (p *Peer) Close() error {
 	p.portMap = nil
 	mux := p.tcpMux
 	p.tcpMux = nil
+	healthDone := p.healthDone
 	p.mu.Unlock()
+	if healthDone != nil {
+		<-healthDone
+	}
 	if pm != nil {
 		pm.Close()
 	}
@@ -360,6 +389,9 @@ func (p *Peer) gather(ctx context.Context, desc webrtc.SessionDescription) (stri
 	case <-done:
 	}
 	sdp := compactSDP(p.pc.LocalDescription().SDP)
+	p.mu.Lock()
+	p.localBases = candidateBases(sdp)
+	p.mu.Unlock()
 	if gwCh != nil {
 		var err error
 		sdp, err = p.gatherMapping(ctx, gwCh, sdp, mapAndInjectUPnP)
@@ -457,12 +489,13 @@ func (p *Peer) Channel(ctx context.Context) (datachannel.ReadWriteCloserDeadline
 		if err != nil {
 			return nil, "", err
 		}
+		route = p.describeRoute(pair, nil, time.Now())
+		p.route.Store(&route)
 		if p.roam != nil {
-			if pair.Local.Protocol == webrtc.ICEProtocolTCP {
-				// The UDP path-recovery protocol cannot migrate a TCP stream.
-				p.roam.close()
-			}
-			go p.monitorRoundTrips(iceTransport)
+			// The custom recovery protocol applies only to UDP. Keep the UDP
+			// candidate sockets open if ICE initially selects TCP.
+			p.selectedTCP.Store(pair.Local.Protocol == webrtc.ICEProtocolTCP)
+			p.startHealthMonitor(iceTransport)
 		}
 		return result.channel, route, nil
 	}

@@ -27,7 +27,7 @@ func TestNetworkCheckReportsOnlyObservedMappings(t *testing.T) {
 	candErr := errors.New("candidate collection failed")
 	for _, tc := range []struct {
 		name, spec          string
-		mapped              int
+		candidates          transport.Candidates
 		probes              []transport.MappingProbe
 		discovered, require bool
 		candErr             error
@@ -39,8 +39,16 @@ func TestNetworkCheckReportsOnlyObservedMappings(t *testing.T) {
 			wants: []string{"网络自检 · STUN 已关闭"}, omitted: []string{"仅探测接口地址"}},
 		{name: "STUN disabled", spec: "none", wants: []string{"仅探测接口地址"}, omitted: []string{"路由器 UPnP"}},
 		{name: "mapping required with STUN disabled", spec: "none", require: true, wantErr: "本次自检未取得 STUN 映射"},
-		{name: "mapping from ICE", spec: server, mapped: 1, require: true,
+		{name: "mapping from ICE", spec: server, candidates: transport.Candidates{Mapped: 1}, require: true,
 			wants: []string{"路由器 UPnP · 未发现", "已取得 STUN 映射。"}, omitted: []string{"NAT 类型"}},
+		{name: "outgoing probes without a reply", spec: server, require: true,
+			candidates: transport.Candidates{ProbedOn: "eth0（公网 IPv4），wgpt0（198.18.0.0/15）"},
+			wants:      []string{"STUN 请求源网卡与目标地址类型 · eth0（公网 IPv4），wgpt0（198.18.0.0/15）", "已发出请求，尚未收到有效映射"},
+			omitted:    []string{"取得 STUN 映射的网卡", "已取得 STUN 映射"}, wantErr: "本次自检未取得 STUN 映射"},
+		{name: "mapped link differs from default route", spec: server, require: true,
+			candidates: transport.Candidates{Mapped: 2, MappedOn: "en0", MappingBehavior: "en0 映射端口随目的地变化", PortDependent: true},
+			probes:     []transport.MappingProbe{failed},
+			wants:      []string{"取得 STUN 映射的网卡 · en0", "同一源端口复测 · en0 映射端口随目的地变化", "已取得 STUN 映射，但端口随目的地变化"}},
 		{name: "mapping from probe", spec: server, require: true, discovered: true,
 			probes: []transport.MappingProbe{first, failed, {}},
 			wants:  []string{"路由器 UPnP · 已发现 router.example", "NAT 类型", "已取得 STUN 映射。"}},
@@ -60,7 +68,7 @@ func TestNetworkCheckReportsOnlyObservedMappings(t *testing.T) {
 						t.Error("candidate check received wrong parameters")
 					}
 					called.Add(1)
-					return transport.Candidates{Mapped: tc.mapped}, tc.candErr
+					return tc.candidates, tc.candErr
 				},
 				nat: func(got context.Context, spec string) (transport.NATReport, error) {
 					if got != ctx || spec != tc.spec {

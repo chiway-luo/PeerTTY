@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,14 +47,24 @@ func STUNServers(spec string) ([]string, error) {
 }
 
 type Candidates struct {
-	IPv4, IPv6, Mapped int // UDP host candidates by family and UDP mappings.
-	TCP                int // Non-loopback addresses accepting an ICE-TCP dial.
+	IPv4, IPv6, Mapped int    // UDP host candidates by family and UDP mappings.
+	TCP                int    // Non-loopback addresses accepting an ICE-TCP dial.
+	MappedOn           string // Local diagnostic only. Never written into a grant.
+	ProbedOn           string // Successful discovery writes, not verified mappings.
+	MappingBehavior    string // Same-port comparisons from individual sources.
+	PortDependent      bool
 }
 
 // CountCandidates summarizes the exact SDP being signed. Loopback is useful
 // for same-machine tests but cannot provide a path to another device.
 func CountCandidates(raw string) Candidates {
+	return countCandidates(raw, nil)
+}
+
+func countCandidates(raw string, interfaces map[string]string) Candidates {
 	var result Candidates
+	type counts struct{ v4, v6 int }
+	on := make(map[string]counts)
 	desc := webrtc.SessionDescription{SDP: raw}
 	sdp, err := desc.Unmarshal()
 	if err != nil {
@@ -79,6 +91,20 @@ func CountCandidates(raw string) Candidates {
 			switch c.Type() {
 			case ice.CandidateTypeServerReflexive:
 				result.Mapped++
+				if base := c.RelatedAddress(); interfaces != nil && base != nil {
+					if ip, err := netip.ParseAddr(base.Address); err == nil {
+						ip = ip.Unmap()
+						if name := interfaces[ip.String()]; name != "" {
+							count := on[name]
+							if ip.Is4() {
+								count.v4++
+							} else {
+								count.v6++
+							}
+							on[name] = count
+						}
+					}
+				}
 			case ice.CandidateTypeHost:
 				ip, err := netip.ParseAddr(c.Address())
 				if err == nil && !ip.IsLoopback() && !ip.IsUnspecified() {
@@ -91,6 +117,12 @@ func CountCandidates(raw string) Candidates {
 			}
 		}
 	}
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(on)) {
+		count := on[name]
+		names = append(names, fmt.Sprintf("%s（IPv4 %d、IPv6 %d）", name, count.v4, count.v6))
+	}
+	result.MappedOn = strings.Join(names, "，")
 	return result
 }
 
@@ -112,5 +144,12 @@ func CheckNetwork(parent context.Context, spec string) (Candidates, error) {
 	if err != nil {
 		return Candidates{}, err
 	}
-	return CountCandidates(offer), nil
+	result := countCandidates(offer, p.interfaces)
+	if p.signaling != nil && p.signaling.attempts != nil {
+		result.ProbedOn = p.signaling.attempts.summary(p.interfaces)
+		if strings.TrimSpace(spec) == "auto" && result.Mapped >= 2 {
+			result.MappingBehavior, result.PortDependent = p.signaling.attempts.compare(ctx, p.signaling.Net, p.interfaces)
+		}
+	}
+	return result, nil
 }

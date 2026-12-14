@@ -84,11 +84,11 @@ func TestRoamingRequiresReturnPathAndHonorsRevocation(t *testing.T) {
 	ch := routeChallenge{issued: time.Now()}
 	rand.Read(ch.token[:])
 	b.challenges[physical] = ch
-	reply := func(path wirePath) { b.receive(path, a.keys.Load().seal(pathResponse, ch.token[:])) }
+	reply := func(path wirePath) { b.receiveOn(path, a.keys.Load().seal(pathResponse, ch.token[:]), 0) }
 	for _, path := range []wirePath{otherSocket, otherSource} {
 		reply(path)
 	}
-	b.receive(physical, a.keys.Load().seal(pathResponse, make([]byte, 16)))
+	b.receiveOn(physical, a.keys.Load().seal(pathResponse, make([]byte, 16)), 0)
 	ch.issued = time.Now().Add(-2 * pathLifetime)
 	b.challenges[physical] = ch
 	reply(physical)
@@ -104,13 +104,13 @@ func TestRoamingRequiresReturnPathAndHonorsRevocation(t *testing.T) {
 	wire := a.keys.Load().seal(pathData, []byte("data"))
 	// A delivery on a tuple that hasn't been validated must not advance the
 	// receiver's sequence window for the confirmed path.
-	b.receive(otherSource, bytes.Clone(wire))
+	b.receiveOn(otherSource, bytes.Clone(wire), 0)
 	if len(ice.queue) != 0 {
 		t.Fatal("unconfirmed tuple delivered data")
 	}
-	b.receive(physical, bytes.Clone(wire))
-	b.receive(physical, wire)
-	b.receive(otherSource, a.keys.Load().seal(pathData, []byte("unproved")))
+	b.receiveOn(physical, bytes.Clone(wire), 0)
+	b.receiveOn(physical, wire, 0)
+	b.receiveOn(otherSource, a.keys.Load().seal(pathData, []byte("unproved")), 0)
 	if len(ice.queue) != 1 {
 		t.Fatal("accepted replay or data from an unproved source")
 	}
@@ -122,7 +122,7 @@ func TestRoamingRequiresReturnPathAndHonorsRevocation(t *testing.T) {
 	// establishes that our outgoing traffic reaches the peer after it moves.
 	oldProof := time.Now().Add(-pathLifetime)
 	b.confirmed[physical], b.lastProof = oldProof, oldProof
-	b.receive(physical, a.keys.Load().seal(pathData, []byte("one way")))
+	b.receiveOn(physical, a.keys.Load().seal(pathData, []byte("one way")), 0)
 	<-ice.queue
 	if b.confirmed[physical] != oldProof || b.lastProof != oldProof {
 		t.Fatal("incoming data refreshed outgoing path consent")
@@ -140,7 +140,7 @@ func TestRoamingRequiresReturnPathAndHonorsRevocation(t *testing.T) {
 		t.Fatal("authorized a new path after revocation")
 	}
 	b.close()
-	b.receive(physical, a.keys.Load().seal(pathData, []byte("closed")))
+	b.receiveOn(physical, a.keys.Load().seal(pathData, []byte("closed")), 0)
 	if len(ice.queue) != 0 {
 		t.Fatal("closed transport accepted a datagram")
 	}

@@ -75,7 +75,7 @@ func TestReceiptGuideFitsTerminal(t *testing.T) {
 				v := newTerminalView(size[0], size[1], color)
 				for _, status := range []string{"", "已复制到系统剪贴板。", "复制失败，可输入 v 查看回执全文。", unconfirmedCopyHint} {
 					for _, review := range []bool{false, true} {
-						screen := ansi.Strip("等待被控方批准并建立直连\n" + v.heading("控制端回执") + v.receiptGuide(st, answer, status, review))
+						screen := ansi.Strip(waitForApprovalAndRoute + "\n" + v.heading("控制端回执") + v.receiptGuide(st, answer, status, review))
 						rows := strings.Split(screen, "\n")
 						if len(rows) > size[1] {
 							t.Fatalf("%d rows hide the first step:\n%s", len(rows), screen)

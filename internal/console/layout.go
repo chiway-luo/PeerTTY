@@ -111,15 +111,15 @@ func (v terminalView) commandPrompt(home, hasGrant bool) string {
 		return v.composer("输入下一条命令", v.accent("Enter")+v.muted(" 返回主菜单"))
 	}
 	if hasGrant {
-		footer := v.accent("/revoke") + v.muted(" 撤销授权   ") + v.accent("?") + v.muted(" 帮助   ") + v.accent("0") + v.muted(" 退出")
+		footer := v.accent("/revoke") + v.muted(" 撤销授权   ") + v.accent("3") + v.muted(" 设置   ") + v.accent("?") + v.muted(" 帮助   ") + v.accent("0") + v.muted(" 退出")
 		if ansi.StringWidth(footer) > v.width {
-			footer = v.accent("/revoke") + " 撤销  " + v.accent("?") + " 帮助  " + v.accent("0") + " 退出"
+			footer = v.accent("3") + " 设置  " + v.accent("?") + " 帮助  " + v.accent("0") + " 退出"
 		}
 		return v.composer("输入命令", footer)
 	}
-	footer := v.accent("/help") + v.muted(" 全部命令    ") + v.accent("/paste") + v.muted(" 剪贴板    ") + v.accent("0") + v.muted(" 退出")
+	footer := v.accent("3") + v.muted(" 设置    ") + v.accent("/help") + v.muted(" 全部命令    ") + v.accent("/paste") + v.muted(" 剪贴板    ") + v.accent("0") + v.muted(" 退出")
 	if ansi.StringWidth(footer) > v.width {
-		footer = v.accent("?") + " 帮助  " + v.accent("p") + " 读剪贴板  " + v.accent("0") + " 退出"
+		footer = v.accent("3") + " 设置  " + v.accent("?") + " 帮助  " + v.accent("0") + " 退出"
 	}
 	return v.composer("输入命令或粘贴邀请", footer)
 }

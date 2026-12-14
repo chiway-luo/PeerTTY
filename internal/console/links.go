@@ -45,7 +45,7 @@ type reconnectingGrant struct{ id string }
 
 func (reconnectingGrant) Error() string { return reconnectNotice }
 
-var phaseNames = map[string]string{"gathering": "收集地址", "waiting": "等待被控方批准", "connecting": "建立直连", "ready": "已连接", "disconnected": "正在重连", "offline": "直连已中断"}
+var phaseNames = map[string]string{"gathering": "收集地址", "waiting": "等待直连", "connecting": "建立直连", "ready": "已连接", "disconnected": "正在重连", "offline": "直连已中断"}
 
 func phaseName(s active.State) string {
 	if s.Role == "host" && s.Phase == "waiting" {

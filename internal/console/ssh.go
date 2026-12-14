@@ -43,7 +43,15 @@ func (t *Console) checkSSH(ctx context.Context, host bool, inspect func() locals
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if host {
+			t.line("正在检查本机 SSH 服务端和端口", t.SSHPort, "…")
+		} else {
+			t.line("正在检查本机 SSH 客户端…")
+		}
 		st := inspect()
+		if !st.Ready && st.Message == "" {
+			st.Message = "本机 SSH 检查未通过。可重新检查或返回主菜单。"
+		}
 		color, mark := sshIndicator(st)
 		t.notice(color, mark, st.Message)
 		if st.Detail != "" {
@@ -69,6 +77,7 @@ func (t *Console) checkSSH(ctx context.Context, host bool, inspect func() locals
 			return errBack
 		case "1":
 			if st.StartAdmin != nil {
+				t.line("正在打开管理员窗口，请留意 Windows 权限提示。")
 				// Only menu settings travel to the new window. No invitation or
 				// approval is created or carried across an elevation boundary.
 				args := []string{"menu", "-key", t.KeyPath, "-stun", t.STUN, "-ttl", t.TTL.String(), "-ssh-port", strconv.Itoa(t.SSHPort)}
@@ -92,6 +101,7 @@ func (t *Console) checkSSH(ctx context.Context, host bool, inspect func() locals
 						continue
 					}
 				}
+				t.line("正在执行", st.Action, "… 请留意系统权限提示。")
 				if err := st.Apply(ctx, t.in, t.pageOut(), path); err != nil {
 					t.notice("33", "!", "系统操作未完成 · "+err.Error())
 				}

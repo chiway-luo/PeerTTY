@@ -70,7 +70,7 @@ func TestRoamingAnswersOrdinaryPeerPathCheckAndRequestsReturnProof(t *testing.T)
 	src := wirePath{&roamSocket{UDPConn: s}, netip.MustParseAddrPort("127.0.0.1:14003")}
 	var token [16]byte
 	copy(token[:], "path-check")
-	b.receive(src, a.keys.Load().seal(pathChallenge, token[:]))
+	b.receiveOn(src, a.keys.Load().seal(pathChallenge, token[:]), 0)
 	if len(s.payloads) != 2 {
 		t.Fatalf("one legitimate check should yield echo and reciprocal check, got %d", len(s.payloads))
 	}
@@ -108,7 +108,7 @@ func TestRoamingRecentConfirmedRoutesStayBoundedAndPreferHealthyCurrentPath(t *t
 	deliverResponse := func(path wirePath) {
 		ch := routeChallenge{issued: time.Now()}
 		b.challenges[path] = ch
-		b.receive(path, a.keys.Load().seal(pathResponse, ch.token[:]))
+		b.receiveOn(path, a.keys.Load().seal(pathResponse, ch.token[:]), 0)
 	}
 	another := wirePath{socket, netip.AddrPortFrom(addr, 14140)}
 	deliverResponse(another)

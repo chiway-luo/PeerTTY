@@ -2,7 +2,7 @@
 
 ## 安装和启动
 
-在“设置 → 系统 → 系统信息”查看系统类型。x64 下载 `PeerTTY-Windows-x64.msi`，ARM64 下载 `PeerTTY-Windows-ARM64.msi`。v0.6.5 的 MSI 尚无发行者签名，从正式 Release 下载并核对 SHA-256 后，双击安装到当前用户的 `%LOCALAPPDATA%\Programs\PeerTTY`。[获取安装包与校验和](install.md#获取安装包)
+在“设置 → 系统 → 系统信息”查看系统类型。x64 下载 `PeerTTY-Windows-x64.msi`，ARM64 下载 `PeerTTY-Windows-ARM64.msi`。v0.6.6 的 MSI 尚无发行者签名，从正式 Release 下载并核对 SHA-256 后，双击安装到当前用户的 `%LOCALAPPDATA%\Programs\PeerTTY`。[获取安装包与校验和](install.md#获取安装包)
 
 在开始菜单搜索 **PeerTTY** 即可打开终端菜单。也可以关闭已有的 Windows Terminal 和 PowerShell 窗口，重新打开后输入以下命令。
 
@@ -23,8 +23,8 @@ peertty
 ## 让对方控制这台 Windows 设备
 
 1. 选 `2 允许被控制`。已有回环 SSH 服务时直接进入配对。若 22 关闭，按菜单提示检查临时服务。选“在管理员窗口打开 PeerTTY”后，完成 Windows 授权，再在新窗口选 `2`，原设备身份会随窗口保留。
-2. 缺少 OpenSSH Server 时，选菜单中的安装项。Windows 安装组件时可能创建系统防火墙规则。首次使用且缺少系统配置时，菜单可打开 Windows 服务管理器，管理员可启动 **OpenSSH SSH Server** 完成初始化，系统服务会按本机配置监听。关闭管理器后从菜单复查。[Windows OpenSSH 配置](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration)
-3. 选择 **1–24 小时** 或如 `30m`，直接回车为 1 小时。把邀请通过私聊发给对方，再通过电话或另一条已核实身份的渠道单独交付配对码。邀请会尝试自动复制，也可输入 `c` 复制或 `v` 显示。
+2. 菜单会先显示正在检查的 SSH 组件。缺少 OpenSSH Client 或 Server 时，可选 `1` 安装、`2` 重新检查或 `0` 返回。选安装后按 Windows 的权限提示继续。安装服务端可能创建系统防火墙规则。首次使用且缺少系统配置时，可从菜单打开服务管理器，由管理员启动 **OpenSSH SSH Server** 完成初始化，再回到菜单复查。[Windows OpenSSH 配置](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration)
+3. 选择 **1–24 小时** 或如 `30m`，直接回车采用当前默认时长（初始为 1 小时）。把邀请通过私聊发给对方，再通过电话或另一条已核实身份的渠道单独交付配对码。邀请会尝试自动复制，也可输入 `c` 复制或 `v` 显示。
 4. 粘贴回执或输入 `p`，核对控制设备名和授权范围，再输入 `y`。使用临时密钥时可登录页面列出的账号。选择系统 SSH 时，可登录账号由本机 SSH 策略决定。对方可在有效期内打开多个 SSH 终端或传输文件。
 5. 关闭菜单后授权继续计时。重新运行 `peertty` 可看到状态与终端数，`/host` 回到被控面板。面板中按 `q`，或在任意终端运行 `peertty revoke`，可撤销并断开全部窗口。
 
@@ -34,7 +34,7 @@ Windows 被控端按 Windows 账号和 UAC 策略处理管理员操作。用 Win
 
 ## 两端都在私网时
 
-两端各选 `4 网络自检`。如映射为 0，可在主菜单 `3 连接设置` 更换当前网络可达的 STUN 地址，再选 `4`。双方批准配对后可看到实际连接路径。[双 NAT 常见提示](usage.md#两端都在私网时)
+两端各选 `4 网络自检`。如映射为 0，可在主菜单选 `3 → 1` 更换当前网络可达的 STUN 地址，再选 `4`。双方批准配对后可看到实际连接路径。[双 NAT 常见提示](usage.md#两端都在私网时)
 
 ## 升级和卸载
 

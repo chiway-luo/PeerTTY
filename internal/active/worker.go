@@ -36,7 +36,7 @@ type workerPeer interface {
 	Context() context.Context
 	Connected() bool
 	CanRoam() bool
-	Migrated() bool
+	Route() string
 	Close() error
 	Offer(context.Context) (string, error)
 	Answer(context.Context, string) (string, error)
@@ -173,8 +173,11 @@ func (w *worker) snapshot() State {
 	s := w.state
 	if s.Phase == "ready" && w.peer != nil && !w.peer.Connected() {
 		s.Phase = "disconnected"
-	} else if s.Phase == "ready" && w.peer != nil && w.peer.Migrated() {
-		s.Route = "udp · 换网直连"
+		s.Route = "" // no currently verified primary or standby
+	} else if s.Phase == "ready" && w.peer != nil {
+		if route := w.peer.Route(); route != "" {
+			s.Route = route
+		}
 	}
 	return s
 }

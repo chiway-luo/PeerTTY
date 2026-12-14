@@ -11,7 +11,7 @@ import (
 
 const spinFrames = "|/-\\"
 const spinInterval = 200 * time.Millisecond
-const waitForApprovalAndRoute = "等待被控方批准并建立直连"
+const waitForApprovalAndRoute = "等待直连 · 已批准则无需重复操作"
 
 func waitLabel(s active.State) string {
 	switch s.Phase {

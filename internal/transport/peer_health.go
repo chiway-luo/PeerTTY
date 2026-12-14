@@ -9,15 +9,35 @@ import (
 const iceKeepaliveInterval = 2 * time.Second
 const roundTripTimeout = 5 * iceKeepaliveInterval
 
+func (p *Peer) startHealthMonitor(iceTransport *webrtc.ICETransport) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.healthDone != nil {
+		return
+	}
+	done := make(chan struct{})
+	p.healthDone = done
+	go func() {
+		defer close(done)
+		p.monitorRoundTrips(iceTransport)
+	}()
+}
+
 // ICE may stay connected on inbound traffic while every outbound packet is
 // lost. Sample its existing binding responses once for the whole grant.
 func (p *Peer) monitorRoundTrips(iceTransport *webrtc.ICETransport) {
 	var replies iceRoundTrips
 	tick := time.NewTicker(iceKeepaliveInterval)
 	defer tick.Stop()
-	for {
+	for p.lifetime.Err() == nil {
 		stats, ok := iceTransport.GetSelectedCandidatePairStats()
-		p.noRoundTrip.Store(!replies.healthy(time.Now(), stats, ok))
+		now := time.Now()
+		p.noRoundTrip.Store(!replies.healthy(now, stats, ok))
+		if pair, err := iceTransport.GetSelectedCandidatePair(); err == nil && pair != nil {
+			p.selectedTCP.Store(pair.Local.Protocol == webrtc.ICEProtocolTCP)
+			route := p.describeRoute(pair, p.pc.GetStats(), now)
+			p.route.Store(&route)
+		}
 		select {
 		case <-p.lifetime.Done():
 			return

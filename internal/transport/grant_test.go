@@ -116,6 +116,9 @@ func TestDiscoveryCountsOnlyUsableDataCandidates(t *testing.T) {
 	if got := CountCandidates(s.String()); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
+	if got := countCandidates(s.String(), map[string]string{"192.0.2.2": "wifi0"}); got.MappedOn != "wifi0（IPv4 1、IPv6 0）" {
+		t.Fatalf("wrong mapped interface: %s", got.MappedOn)
+	}
 	if got := CountCandidates("invalid"); got != (Candidates{}) {
 		t.Fatalf("invalid SDP: %+v", got)
 	}

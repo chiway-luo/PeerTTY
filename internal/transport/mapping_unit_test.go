@@ -145,7 +145,7 @@ func (n fixtureBindNet) ListenUDP(string, *net.UDPAddr) (transport.UDPConn, erro
 	return n.conn, n.err
 }
 
-func TestSignalingWrapsOnlyWildcardBinds(t *testing.T) {
+func TestSignalingKeepsWildcardAndInterfaceBoundDiscoverySockets(t *testing.T) {
 	raw := &memoryUDP{}
 	n := &signalingNet{Net: fixtureBindNet{conn: raw}, ctx: t.Context(), interval: time.Hour}
 	for _, tc := range []struct {
@@ -155,7 +155,7 @@ func TestSignalingWrapsOnlyWildcardBinds(t *testing.T) {
 	}{
 		{"empty address", &net.UDPAddr{}, true},
 		{"any IPv4", &net.UDPAddr{IP: net.IPv4zero}, true},
-		{"explicit address", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}, false},
+		{"explicit address", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := n.ListenUDP("udp4", tc.addr)

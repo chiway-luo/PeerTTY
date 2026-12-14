@@ -27,17 +27,21 @@ const (
 // Pion takes over consent/keepalive on the selected peer path.
 type signalingNet struct {
 	transport.Net
-	ctx        context.Context
-	interval   time.Duration
-	retryDelay time.Duration
-	remote     atomic.Pointer[[]netip.AddrPort]
+	ctx           context.Context
+	interval      time.Duration
+	retryDelay    time.Duration
+	scopedSources stunSources
+	attempts      *stunAttempts // doctor only
+	remote        atomic.Pointer[[]netip.AddrPort]
 }
 
 func (n *signalingNet) ListenUDP(network string, addr *net.UDPAddr) (transport.UDPConn, error) {
 	conn, err := n.Net.ListenUDP(network, addr)
-	if err != nil || (addr != nil && len(addr.IP) > 0 && !addr.IP.IsUnspecified()) {
+	if err != nil {
 		return conn, err
 	}
+	// Interface-bound STUN sockets need the same lease refresh as wildcard
+	// sockets. Ordinary ICE sockets never register an unauthenticated query.
 	ctx, cancel := context.WithCancel(n.ctx)
 	return &gatheringSocket{UDPConn: conn, ctx: ctx, stop: cancel, signaling: n}, nil
 }
@@ -71,12 +75,25 @@ func (c *gatheringSocket) WriteTo(b []byte, dst net.Addr) (int, error) {
 	if request == nil || len(request.Attributes) != 0 {
 		return c.UDPConn.WriteTo(b, dst)
 	}
+	if c.signaling != nil {
+		if sources, scoped := c.signaling.scopedSources[normalizeAddrPort(udp.AddrPort())]; scoped {
+			local, ok := c.LocalAddr().(*net.UDPAddr)
+			if !ok || !slices.Contains(sources, local.AddrPort().Addr().Unmap()) {
+				return 0, errOtherSTUNInterface
+			}
+		}
+	}
 	// A loopback server can respond before WriteTo returns. Make a successful
 	// discovery write and its registration atomic with respect to ReadFrom.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n, err := c.UDPConn.WriteTo(b, dst)
 	if err == nil && n == len(b) {
+		if c.signaling != nil && c.signaling.attempts != nil {
+			if local, ok := c.LocalAddr().(*net.UDPAddr); ok {
+				c.signaling.attempts.record(local.AddrPort().Addr().Unmap(), udp.AddrPort().Addr().Unmap())
+			}
+		}
 		c.recordDiscoveryLocked(normalizeAddrPort(udp.AddrPort()), request)
 	}
 	return n, err
@@ -164,6 +181,11 @@ func (c *gatheringSocket) confirmServer(ap netip.AddrPort, id [stun.TransactionI
 	}
 	if !slices.Contains(c.confirmed, ap) {
 		c.confirmed = append(c.confirmed, ap)
+		if c.signaling != nil && c.signaling.attempts != nil {
+			if local, ok := c.LocalAddr().(*net.UDPAddr); ok {
+				c.signaling.attempts.confirm(local.AddrPort().Addr().Unmap(), ap)
+			}
+		}
 	}
 	c.requests[ap] = discoveryRequest{id: id}
 }

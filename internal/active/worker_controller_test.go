@@ -35,7 +35,12 @@ func (p *controllerFixturePeer) Channel(ctx context.Context) (datachannel.ReadWr
 	return p.channel(ctx)
 }
 func (p *controllerFixturePeer) Connected() bool { return p.up }
-func (p *controllerFixturePeer) Migrated() bool  { return p.moved }
+func (p *controllerFixturePeer) Route() string {
+	if p.moved {
+		return "udp · 换网直连"
+	}
+	return ""
+}
 func (p *controllerFixturePeer) Close() error {
 	p.closed = true
 	return nil

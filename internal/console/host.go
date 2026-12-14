@@ -31,6 +31,9 @@ func (t *Console) host(ctx context.Context) error {
 }
 
 func (t *Console) hostWith(ctx context.Context, services hostStartServices) error {
+	if t.fullScreen {
+		t.line("正在读取本机授权状态…")
+	}
 	if current, err := services.status(ctx, t.KeyPath); err == nil {
 		if current.OneShot {
 			return active.ErrOneShot

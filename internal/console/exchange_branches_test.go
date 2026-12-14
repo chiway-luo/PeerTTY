@@ -18,8 +18,9 @@ func TestSessionIdentitySuppressesInvalidNamesAndKeys(t *testing.T) {
 	}
 	var out bytes.Buffer
 	showSessionIdentity(&out, "对端", pub, "bad\nname")
-	if !strings.Contains(out.String(), grant.ShortFingerprint(grant.Fingerprint(pub))) || strings.Contains(out.String(), "bad") {
-		t.Fatal(out.String())
+	want := "本次会话指纹  " + grant.ShortFingerprint(grant.Fingerprint(pub)) + "\n"
+	if out.String() != want {
+		t.Fatalf("invalid device name: got %q, want %q", out.String(), want)
 	}
 	out.Reset()
 	showSessionIdentity(&out, "对端", nil, "Lab device")

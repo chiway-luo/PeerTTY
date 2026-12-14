@@ -453,7 +453,7 @@ def check_third_identity(operator, target, dirs, programs, stun, username, invit
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
         if result.returncode == 0 or result.stdout.strip() or "本机尚无已连接的控制授权" not in result.stderr:
             raise RuntimeError("unapproved identity did not receive the expected terminal refusal")
-        if "等待被控方批准 · 0 个终端" not in command(operator, binary, "status", "-key", third_key):
+        if "等待直连 · 0 个终端" not in command(operator, binary, "status", "-key", third_key):
             raise RuntimeError("independent identity left its own pending grant")
         command(target, "test", "!", "-e", f"{dirs[target]}/config/PeerTTY/known_peers.json")
         if approved.get("ssh_login_key"):
@@ -658,7 +658,7 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
             route = control.expect(r"(?:控制会话已连接|直连已建立) · ([^\r\n]+)\r?\n", 65)[1]
             if expected_protocol:
                 for selected in (route, host_route):
-                    if not re.fullmatch(expected_protocol + r" (host|srflx|prflx)/(host|srflx|prflx)", selected):
+                    if not re.fullmatch(expected_protocol + r" (host|srflx|prflx)/(host|srflx|prflx)", selected.split(" · ", 1)[0]):
                         raise RuntimeError(f"expected direct {expected_protocol}, selected {selected}")
                 if expected_protocol == "tcp":
                     original_tcp = check_tcp_socket(operator, accepting_role, listeners[accepting_role])
@@ -668,9 +668,9 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
                     # Under loss an already authenticated path can migrate before
                     # the menu first observes readiness. Explicit ICE-pair checks
                     # above remain strict when a protocol is requested.
-                    if selected == "udp · 换网直连":
+                    if selected.split(" · ")[:2] == ["udp", "换网直连"]:
                         continue
-                    if not re.fullmatch(r"udp (host|srflx|prflx)/(srflx|prflx)", selected):
+                    if not re.fullmatch(r"udp (host|srflx|prflx)/(srflx|prflx)", selected.split(" · ", 1)[0]):
                         raise RuntimeError(f"expected a translated UDP destination, selected {selected}")
                 print(f"private endpoints {LAN[operator]} -> {LAN[target]}; selected {route} and {host_route}")
             control.send("test -t 0 && printf 'PTY_%s\\n' OK", "hostname", "id -un")

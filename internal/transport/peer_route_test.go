@@ -5,9 +5,37 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pion/webrtc/v4"
 )
+
+func TestStandbyRequiresFreshProofOnADifferentInterface(t *testing.T) {
+	now := time.Now()
+	primary := &webrtc.ICECandidate{Address: "10.1.0.1", Port: 4040, Protocol: webrtc.ICEProtocolUDP, Typ: webrtc.ICECandidateTypeHost}
+	p := &Peer{interfaces: map[string]string{"10.1.0.1": "wifi", "2001:db8::1": "wifi", "10.2.0.1": "ethernet", "10.3.0.1": "vpn"},
+		localBases: candidateBases("a=candidate:1 1 udp 100 203.0.113.5 45000 typ srflx raddr 10.2.0.1 rport 40001\r\n")}
+	report := webrtc.StatsReport{}
+	add := func(id, ip string, port int, age time.Duration, rtt float64) {
+		report[id] = webrtc.ICECandidateStats{IP: ip, Port: int32(port), Protocol: "udp", CandidateType: webrtc.ICECandidateTypeHost}
+		report[id+"-pair"] = webrtc.ICECandidatePairStats{LocalCandidateID: id, State: webrtc.StatsICECandidatePairStateSucceeded,
+			ResponsesReceived: 2, LastResponseTimestamp: webrtc.StatsTimestamp(now.Add(-age).UnixMilli()), CurrentRoundTripTime: rtt}
+	}
+	add("same-nic", "2001:db8::1", 4041, 0, 0.001)
+	add("mapped", "203.0.113.5", 45000, 0, 0.020)
+	add("other", "10.3.0.1", 4050, 0, 0.075)
+	pair := webrtc.NewICECandidatePair(primary, primary)
+	if got := p.describeRoute(pair, report, now); got != "udp host/host · wifi · 备用 ethernet" {
+		t.Fatal(got)
+	}
+	add("mapped", "203.0.113.5", 45000, roundTripTimeout+time.Second, 0.020)
+	if got := p.describeRoute(pair, report, now); got != "udp host/host · wifi · 备用 vpn" {
+		t.Fatal(got)
+	}
+	if got := p.describeRoute(pair, report, now.Add(roundTripTimeout+time.Second)); got != "udp host/host · wifi" {
+		t.Fatal(got)
+	}
+}
 
 func TestSelectedRouteReportsOnlyDirectPairs(t *testing.T) {
 	host := webrtc.ICECandidateTypeHost

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pion/stun/v4"
+	"github.com/pion/transport/v5"
 )
 
 const pathLifetime = 10 * time.Second
@@ -30,6 +31,7 @@ const (
 type routeChallenge struct {
 	token        [16]byte
 	issued, sent time.Time
+	standbyOnly  bool
 }
 
 // One instance belongs to one PeerConnection for the whole signed grant. ICE
@@ -39,15 +41,20 @@ type roaming struct {
 	ctx           context.Context
 	done          chan struct{}
 	closeOnce     sync.Once
+	listen        func(string, *net.UDPAddr) (transport.UDPConn, error)
 	key           *ecdh.PrivateKey
 	keys          atomic.Pointer[roamCipher]
 	mu            sync.Mutex
 	remoteKey     string
 	offerer       bool
 	targets       []netip.AddrPort
-	recent        []netip.AddrPort // bounded, previously authenticated peer endpoints
-	logical       wirePath         // ICE's selected candidate socket and remote address
-	physical      wirePath         // independently validated path on the current network
+	recent        []netip.AddrPort               // bounded, previously authenticated peer endpoints
+	logical       wirePath                       // ICE's selected candidate socket and remote address
+	sockets       map[netip.AddrPort]*roamSocket // actual bound candidate sockets
+	standby       wirePath                       // different interface, selected from successful ICE checks
+	physical      wirePath                       // independently validated path on the current network
+	physicalName  string
+	physicalIf    int // kernel interface index on this path's authenticated response
 	lastProof     time.Time
 	confirmed     map[wirePath]time.Time
 	challenges    map[wirePath]routeChallenge
@@ -64,7 +71,7 @@ func newRoaming(ctx context.Context) (*roaming, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &roaming{ctx: ctx, done: make(chan struct{}), key: key, confirmed: make(map[wirePath]time.Time),
+	return &roaming{ctx: ctx, done: make(chan struct{}), key: key, sockets: make(map[netip.AddrPort]*roamSocket), confirmed: make(map[wirePath]time.Time),
 		challenges: make(map[wirePath]routeChallenge)}, nil
 }
 
@@ -133,6 +140,11 @@ func (r *roaming) write(pair wirePath, data []byte) (bool, error) {
 	// Pion only emits DTLS on its nominated pair. Before the first handshake
 	// a connectivity check also gives us a pair to carry across a moved link.
 	if data[0] >= 20 && data[0] <= 63 {
+		if r.nominated && r.logical != pair {
+			// ICE has just nominated a different pair with a successful
+			// round trip. Let its first DTLS packet use that verified path.
+			r.physical, r.physicalIf, r.physicalName, r.lastProof = wirePath{}, 0, "", time.Time{}
+		}
 		r.logical = pair
 		r.nominated = true
 		r.initialChecks = nil
@@ -178,7 +190,7 @@ func iceCheck(data []byte) bool {
 		m.Contains(stun.AttrUsername) && m.Contains(stun.AttrMessageIntegrity)
 }
 
-func (r *roaming) receive(src wirePath, data []byte) {
+func (r *roaming) receiveOn(src wirePath, data []byte, ifIndex int) {
 	select {
 	case <-r.done:
 		return
@@ -196,12 +208,14 @@ func (r *roaming) receive(src wirePath, data []byte) {
 	now := time.Now()
 	r.mu.Lock()
 	switch frame.kind {
-	case pathChallenge:
+	case pathChallenge, pathStandbyCheck:
 		valid := len(body) == 16 && keys.accept(frame.seq)
 		r.mu.Unlock()
 		if valid {
 			_ = src.send(keys, pathResponse, body)
-			r.challenge(src, now)
+			if frame.kind == pathChallenge {
+				r.challenge(src, now)
+			}
 		}
 	case pathResponse:
 		pending, found := r.challenges[src]
@@ -215,8 +229,11 @@ func (r *roaming) receive(src wirePath, data []byte) {
 					}
 					r.recent = append(r.recent, src.addr)
 				}
-				if r.logical.socket != nil && (r.physical.socket == nil || r.physical == src || now.Sub(r.lastProof) > 4*time.Second) {
-					r.physical, r.lastProof = src, now
+				if !pending.standbyOnly && r.logical.socket != nil && (r.physical.socket == nil || r.physical == src || now.Sub(r.lastProof) > 4*time.Second) {
+					if r.physical != src || ifIndex != r.physicalIf || ifIndex > 0 && r.physicalName == "" {
+						r.physicalName = kernelInterfaceName(ifIndex)
+					}
+					r.physical, r.physicalIf, r.lastProof = src, ifIndex, now
 				}
 			}
 		}
@@ -235,11 +252,18 @@ func (r *roaming) receive(src wirePath, data []byte) {
 }
 
 func (r *roaming) challenge(path wirePath, now time.Time) {
+	r.probePath(path, now, false)
+}
+
+func (r *roaming) probePath(path wirePath, now time.Time, standbyOnly bool) {
 	if r.ctx.Err() != nil {
 		return
 	}
 	r.mu.Lock()
 	ch, pending := r.challenges[path]
+	if pending && ch.standbyOnly && !standbyOnly {
+		pending = false // require a fresh recovery response on this exact socket
+	}
 	if pending && now.Sub(ch.sent) < 1500*time.Millisecond {
 		r.mu.Unlock()
 		return
@@ -255,17 +279,26 @@ func (r *roaming) challenge(path wirePath, now time.Time) {
 	}
 	if !pending || now.Sub(ch.issued) >= pathLifetime {
 		ch.issued = now
+		ch.standbyOnly = standbyOnly
 		rand.Read(ch.token[:])
 	}
 	ch.sent = now
 	r.challenges[path] = ch
 	r.mu.Unlock()
-	_ = path.send(r.keys.Load(), pathChallenge, ch.token[:])
+	kind := pathChallenge
+	if ch.standbyOnly {
+		kind = pathStandbyCheck
+	}
+	_ = path.send(r.keys.Load(), kind, ch.token[:])
 }
 
 func (r *roaming) search(connected func() bool) {
 	r.searchWith(connected, func(network string) (*roamSocket, error) {
-		c, err := net.ListenUDP(network, &net.UDPAddr{})
+		open := r.listen
+		if open == nil {
+			open = func(n string, a *net.UDPAddr) (transport.UDPConn, error) { return net.ListenUDP(n, a) }
+		}
+		c, err := open(network, &net.UDPAddr{})
 		if err != nil {
 			return nil, err
 		}
@@ -317,6 +350,11 @@ func (r *roaming) searchWith(connected func() bool, openSpare func(string) (*roa
 				r.mu.Lock()
 			}
 			healthy := up && (path.socket == nil || now.Sub(lastProof) < 6*time.Second)
+			if standby := r.standby; standby.socket != nil && standby != path {
+				r.mu.Unlock()
+				r.probePath(standby, now, healthy)
+				r.mu.Lock()
+			}
 			if logical.socket == nil || healthy || (!wasUp && now.Sub(start) < 8*time.Second) {
 				r.mu.Unlock()
 				continue

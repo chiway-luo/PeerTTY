@@ -77,7 +77,7 @@ func (v terminalView) receiptGuide(st active.State, answer grant.Ticket, copySta
 			}
 			b.WriteString(v.guideStep(3, next))
 		} else {
-			b.WriteString(v.guideStep(3, "等待被控方批准"))
+			b.WriteString(v.guideStep(3, "被控方批准后，等待直连"))
 			if review {
 				line("直连建立后，按回车打开 SSH 终端。")
 			} else {

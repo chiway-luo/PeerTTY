@@ -132,6 +132,9 @@ func (t *Console) menuWithGrantActions(ctx context.Context, actions menuGrantAct
 		case "/quit":
 			return nil
 		case "/connect":
+			if t.fullScreen {
+				t.line("正在读取本机授权状态…")
+			}
 			if s, e := actions.status(ctx, t.KeyPath); e == nil && s.Role == "control" {
 				err = actions.panel(ctx, s, false, false)
 			} else {
@@ -176,16 +179,7 @@ func (t *Console) menuWithGrantActions(ctx context.Context, actions menuGrantAct
 		case "/help":
 			page = helpPage
 		case "/clipboard":
-			disabled := !t.NoClipboard
-			if err = saveSettings(t.KeyPath, persistedSettings{NoClipboard: &disabled}); err != nil {
-				break
-			}
-			t.NoClipboard, t.autoCopy = disabled, t.interactive && !disabled
-			if !disabled {
-				t.notice("32", "✓", "凭证自动复制已开启。")
-			} else {
-				t.notice("32", "✓", "凭证自动复制已关闭。")
-			}
+			err = t.toggleClipboard()
 		case "", "b", "/back":
 			if t.terminalUI() {
 				page = homePage
@@ -228,50 +222,6 @@ func (t *Console) menuWithGrantActions(ctx context.Context, actions menuGrantAct
 		}
 	}
 	return ctx.Err()
-}
-
-func (t *Console) settings(ctx context.Context) error {
-	t.line("填完两项后，修改会保存为默认设置。")
-	urls, _ := transport.STUNServers(t.STUN)
-	prompt := "STUN 服务\n当前设置  " + serverList(urls) + "\n回车保留，auto 使用默认服务，none 关闭。自定义地址用英文逗号分隔。 > "
-	v, err := t.checkedPrompt(ctx, prompt, func(input string) (string, error) {
-		_, err := transport.STUNServers(input)
-		return input, err
-	})
-	if err != nil {
-		return err
-	}
-	newSTUN := t.STUN
-	switch v {
-	case "-":
-		newSTUN = ""
-	case "":
-	default:
-		newSTUN = v
-	}
-	port, entered, err := t.selectSSHPort(ctx)
-	if err != nil {
-		return err
-	}
-	var changes persistedSettings
-	if v != "" {
-		changes.STUN = &newSTUN
-	}
-	if entered {
-		changes.SSHPort = &port
-	}
-	if err := saveSettings(t.KeyPath, changes); err != nil {
-		return err
-	}
-	t.STUN, t.SSHPort = newSTUN, port
-	if changes.STUN != nil {
-		t.stunSource = "配置文件 " + settingsPath(t.KeyPath)
-	}
-	t.notice("32", "✓", "连接设置已应用。")
-	if path := settingsPath(t.KeyPath); path != "" && changes != (persistedSettings{}) {
-		t.line("本地配置 ", path)
-	}
-	return nil
 }
 
 func (t *Console) selectSSHPort(ctx context.Context) (int, bool, error) {

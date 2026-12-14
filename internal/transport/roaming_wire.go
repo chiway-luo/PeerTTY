@@ -25,6 +25,9 @@ const (
 	pathChallenge byte = 1
 	pathResponse  byte = 2
 	pathData      byte = 3
+	// A standby proof alone must never redirect traffic on either end.
+	// Peers without this optional frame ignore it and still use ICE.
+	pathStandbyCheck byte = 4
 )
 
 type roamCipher struct {

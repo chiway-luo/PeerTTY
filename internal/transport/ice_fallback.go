@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pion/ice/v4"
+	"github.com/pion/transport/v5"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -36,10 +37,12 @@ func (l fallbackListener) Accept() (net.Conn, error) {
 	return conn, err
 }
 
-func newFallbackListener(lifetime context.Context) (ice.TCPMux, context.CancelFunc) {
+func newFallbackListener(lifetime context.Context, base transport.Net) (ice.TCPMux, context.CancelFunc) {
 	ready, start := context.WithCancel(lifetime)
-	var config net.ListenConfig
-	listener, err := config.Listen(lifetime, "tcp", ":0")
+	if lifetime.Err() != nil {
+		return nil, start
+	}
+	listener, err := base.ListenTCP("tcp", &net.TCPAddr{})
 	if err != nil {
 		return nil, start // Outbound ICE-TCP and UDP remain available.
 	}
@@ -128,16 +131,12 @@ func (r *remoteICE) addUDPContact(c ice.Candidate) {
 
 func (p *Peer) enableTCPFallback(c remoteICE) {
 	if len(c.contacts) > 0 {
-		// Do not let early TCP handshakes compete with a healthy UDP path.
-		// UDP checks continue after this window if neither path is ready yet.
+		// Give UDP a head start. Then admit the signed TCP candidates even if
+		// UDP connected, so another interface can still supply a standby.
 		select {
 		case <-p.lifetime.Done():
 			return
 		case <-time.After(2 * time.Second):
-		}
-		switch p.pc.ICEConnectionState() {
-		case webrtc.ICEConnectionStateConnected, webrtc.ICEConnectionStateCompleted:
-			return
 		}
 	}
 	if p.lifetime.Err() != nil {

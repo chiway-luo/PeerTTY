@@ -98,6 +98,11 @@ func TestSTUNPublishesMappedCandidate(t *testing.T) {
 			if req.Decode() != nil {
 				continue
 			}
+			// This fake gateway represents only the loopback interface. Other
+			// local addresses now probe it in parallel and have no mapping here.
+			if !sender.(*net.UDPAddr).IP.Equal(net.IPv4(127, 0, 0, 1)) {
+				continue
+			}
 			observed <- packet{sender.String(), req.Type}
 			if req.Type != stun.BindingRequest || attempts.Add(1) <= 2 {
 				continue
