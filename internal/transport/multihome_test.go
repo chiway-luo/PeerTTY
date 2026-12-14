@@ -28,17 +28,28 @@ func (n *interfaceFixture) Interfaces() ([]*transport.Interface, error) { return
 
 func (n *interfaceFixture) ListenUDP(network string, addr *net.UDPAddr) (transport.UDPConn, error) {
 	c, err := n.Net.ListenUDP(network, addr)
-	if err == nil && addr.IP.String() == "10.70.0.12" {
-		return delayedFixture{c}, nil
+	if err != nil {
+		return c, err
 	}
-	return c, err
+	// A zero-delay in-process trip can finish in one Windows clock tick.
+	// ICE treats zero RTT as unmeasured, so model two measurable links.
+	switch addr.IP.String() {
+	case "10.70.0.11":
+		return delayedFixture{c, 20 * time.Millisecond}, nil
+	case "10.70.0.12":
+		return delayedFixture{c, 70 * time.Millisecond}, nil
+	}
+	return c, nil
 }
 
-type delayedFixture struct{ transport.UDPConn }
+type delayedFixture struct {
+	transport.UDPConn
+	delay time.Duration
+}
 
 func (c delayedFixture) WriteTo(b []byte, to net.Addr) (int, error) {
 	packet := bytes.Clone(b)
-	time.AfterFunc(70*time.Millisecond, func() { _, _ = c.UDPConn.WriteTo(packet, to) })
+	time.AfterFunc(c.delay, func() { _, _ = c.UDPConn.WriteTo(packet, to) })
 	return len(b), nil
 }
 
