@@ -29,7 +29,7 @@ type Config struct {
 	// Menu hosts bind to the one reply chosen locally. File-based hosts require a pinned Peer.
 	PairOnApproval bool
 	SSHUser        string
-	PairingCode    grant.PairingCode // Received independently by the controller.
+	PairingCode    grant.PairingCode // Only for a v4 invitation from a legacy host.
 	Foreground     Foreground
 }
 
@@ -77,11 +77,11 @@ func nativeSessionIO() sessionIO {
 }
 
 // RunHost publishes an offer and waits for an explicitly approved, matching answer.
-func RunHost(parent context.Context, cfg Config, ttl time.Duration, port int, exchange func(context.Context, grant.Ticket, grant.PairingCode) (grant.Ticket, error), connected func(route string, temporarySSH bool)) error {
+func RunHost(parent context.Context, cfg Config, ttl time.Duration, port int, exchange func(context.Context, grant.Ticket) (grant.Ticket, error), connected func(route string, temporarySSH bool)) error {
 	return nativeSessionIO().host(parent, cfg, ttl, port, exchange, connected)
 }
 
-func (deps sessionIO) host(parent context.Context, cfg Config, ttl time.Duration, port int, exchange func(context.Context, grant.Ticket, grant.PairingCode) (grant.Ticket, error), connected func(string, bool)) error {
+func (deps sessionIO) host(parent context.Context, cfg Config, ttl time.Duration, port int, exchange func(context.Context, grant.Ticket) (grant.Ticket, error), connected func(string, bool)) error {
 	if ttl <= 0 || ttl > grant.MaxTTL {
 		return fmt.Errorf("TTL must be positive and at most %s", grant.MaxTTL)
 	}
@@ -128,19 +128,12 @@ func (deps sessionIO) host(parent context.Context, cfg Config, ttl time.Duration
 	if err != nil {
 		return err
 	}
-	code, err := grant.NewPairingCode()
-	if err != nil {
-		return err
-	}
-	if err = code.Seal(&offer); err != nil {
-		return err
-	}
 	cfg.progress("waiting", "", "")
-	answer, err := exchange(ctx, offer, code)
+	answer, err := exchange(ctx, offer)
 	if err != nil {
 		return err
 	}
-	if err := code.VerifyAnswer(offer, answer, time.Now()); err != nil {
+	if err := answer.VerifyAnswer(offer, time.Now()); err != nil {
 		return err
 	}
 	if err := grant.CheckLifetime(ctx); err != nil {
@@ -219,8 +212,10 @@ func (deps sessionIO) control(parent context.Context, cfg Config, offer grant.Ti
 	if err != nil {
 		return err
 	}
-	if err = cfg.PairingCode.Seal(&answer); err != nil {
-		return err
+	if offer.RequiresPairingCode() {
+		if err = cfg.PairingCode.Seal(&answer); err != nil {
+			return err
+		}
 	}
 	if err := grant.CheckLifetime(ctx); err != nil {
 		return err

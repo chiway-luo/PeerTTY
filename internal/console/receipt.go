@@ -17,7 +17,7 @@ import (
 type receiptMenu struct {
 	keys    receiptKeys
 	review  bool
-	subpage bool // Enter on the details or full-text page returns to the steps.
+	subpage string // "d" or "v". Enter on either page returns to the steps.
 }
 
 func (m *receiptMenu) acceptsInput(t *Console) bool {
@@ -25,7 +25,7 @@ func (m *receiptMenu) acceptsInput(t *Console) bool {
 }
 
 func (t *Console) showReceipt(ctx context.Context, menu *receiptMenu, st active.State, answer grant.Ticket, copyOn, text bool) error {
-	menu.subpage = false
+	menu.subpage = ""
 	t.clearPage()
 	if t.terminalUI() && menu.acceptsInput(t) {
 		status := t.guideCopyStatus(ctx, "回执", answer, copyOn)
@@ -73,7 +73,7 @@ func (t *Console) receiptAction(ctx context.Context, menu *receiptMenu, st activ
 	case "b", "/back", "q":
 		return false, errBack
 	case "":
-		if menu.subpage {
+		if menu.subpage != "" {
 			return false, t.showReceipt(ctx, menu, st, answer, false, false)
 		}
 		if st.Phase == "ready" {
@@ -84,18 +84,17 @@ func (t *Console) receiptAction(ctx context.Context, menu *receiptMenu, st activ
 		return false, t.showReceipt(ctx, menu, st, answer, true, false)
 	case "v", "d":
 		t.clearPage()
-		menu.subpage = true
-		v := t.view()
-		footer := v.actionKey(receiptBack(st))
+		menu.subpage = cmd
 		if cmd == "v" {
 			if err := t.shareTicket(ctx, "回执", answer, false, true); err != nil {
 				return false, err
 			}
-			footer = v.actionKey("d 回执文件路径") + "  " + footer
+			v := t.view()
+			footer := v.actionKey("d 文件与网络详情") + "  " + v.actionKey(receiptBack(st))
+			fmt.Fprint(t.pageOut(), v.composer("回车返回回执页", footer))
 		} else {
 			t.showReceiptDetails(st, answer)
 		}
-		fmt.Fprint(t.pageOut(), v.composer("回车返回回执页", footer))
 		return false, nil
 	case "/link":
 		if st.Phase == "ready" {
@@ -104,7 +103,7 @@ func (t *Console) receiptAction(ctx context.Context, menu *receiptMenu, st activ
 	}
 	t.clearPage()
 	v := t.view()
-	menu.subpage = false
+	menu.subpage = ""
 	if cmd == "/link" {
 		t.notice("33", "!", "直连建立后可打开 SSH 终端。")
 	} else {
@@ -174,7 +173,7 @@ func (t *Console) receiptPanel(ctx context.Context, st active.State, text, revie
 				}
 				// A status update must not change Enter on a details page into
 				// an SSH login. The status row can change above the user's text.
-				if !menu.subpage {
+				if menu.subpage == "" {
 					if err := t.showReceipt(ctx, &menu, st, *answer, first && t.autoCopy, first && !t.autoCopy && (text || t.interactive)); err != nil {
 						return err
 					}
@@ -214,6 +213,15 @@ func (t *Console) receiptPanel(ctx context.Context, st active.State, text, revie
 		// leaves the keyboard untouched for SSH as soon as the route is ready.
 		reviewUpdate := menu.review && (fresh.Phase == "ready" || fresh.Phase == "disconnected")
 		if panel && (fresh.Phase == st.Phase || reviewUpdate) && menu.acceptsInput(t) {
+			// A user may already have opened details before the 60 s
+			// diagnostic. Never reprint the ticket or interrupt typed input.
+			if fresh.Phase == "waiting" && fresh.Note != st.Note {
+				st.Note = fresh.Note
+				if menu.subpage == "d" && len(menu.keys.partial) == 0 {
+					t.clearPage()
+					t.showReceiptDetails(st, *answer)
+				}
+			}
 			open, err := t.receiptAction(ctx, &menu, st, *answer)
 			if err != nil {
 				return err

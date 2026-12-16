@@ -32,7 +32,7 @@ class Menu:
         with os.fdopen(slave, "r+b", buffering=0) as terminal:
             self.proc = subprocess.Popen(
                 [binary, "menu", "-key", key, "-ttl", "5m", "-stun", "none",
-                 "-no-clipboard", "-ssh-port", str(port), "-ssh-config", "none"],
+                 "-no-clipboard", *([] if port is None else ["-ssh-port", str(port), "-ssh-config", "none"])],
                 stdin=terminal, stdout=terminal, stderr=terminal, env=env,
             )
         # The menu can leave an authorized worker running after it exits.
@@ -142,7 +142,7 @@ def exercise(binary, backend):
         host.act("2", "授权时长")
         host.act("25", "请输入 1 到 24")
         guide = host.act("", "粘贴回执或输入命令")
-        code = re.search(r"[A-F0-9]{8}(?:-[A-F0-9]{8}){3}", guide).group()
+        assert "配对码" not in guide and "读取剪贴板回执" in guide
         offer = ticket_on(host.act("v", "回车返回配对步骤"))
         host.act("", "粘贴回执或输入命令")
         host.act("c", "已复制到系统剪贴板")
@@ -150,9 +150,8 @@ def exercise(binary, backend):
 
         control.act("1", "邀请文件路径或整段邀请文本")
         control.act("p", "无法读取邀请")
-        control.act("\x1b[200~" + offer.decode() + "\x1b[201~", "一次性配对码")
-        control.act("bad", "请重新输入配对码")
-        control.act(code, "远端 SSH 用户名")
+        account = control.act("\x1b[200~" + offer.decode() + "\x1b[201~", "远端 SSH 用户名")
+        assert "配对码" not in account
         control.act("bad user", "请输入有效的 SSH 用户名")
         control.act("fixture", "SSH 登录私钥路径")
         first = control.act("", "回车复制回执")

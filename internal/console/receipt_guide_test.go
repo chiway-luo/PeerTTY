@@ -65,6 +65,47 @@ func TestReceiptGuideNavigation(t *testing.T) {
 	}
 }
 
+func TestSlowReceiptShowsNetworkDetailWithoutAssumingApproval(t *testing.T) {
+	state := active.State{Role: "control", Phase: "waiting", Note: "测试网络详情"}
+	_, out := sshMenuInput(t, "")
+	c := Console{out: out}
+	c.showReceiptDetails(state, grant.Ticket{})
+	if !strings.Contains(waitLabel(state), "按 d") || !strings.Contains(out.String(), state.Note) {
+		t.Fatalf("waiting panel hid the network diagnosis: %q %q", waitLabel(state), out.String())
+	}
+	state.Note = ""
+	if waitLabel(state) != waitForApprovalAndRoute {
+		t.Fatal("ordinary approval guidance displaced")
+	}
+}
+
+func TestLateDiagnosisRefreshesOnlyTheOpenDetailsPage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.answer")
+	if err := (grant.Ticket{}).WriteNew(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []string{"d", "v"} {
+		t.Run(page, func(t *testing.T) {
+			in, out := sshMenuInput(t, "d\n"+page+"\nb\nnext input\n")
+			c := Console{in: in, out: out, fullScreen: true}
+			st := active.State{ID: "current", Role: "control", Phase: "waiting", Exchange: path}
+			const note = "已验证探测，来源显示为 STUN 服务器"
+			err := c.receiptPanel(t.Context(), st, false, true, reconnectTicks(3), receiptPanelServices{
+				status: func(context.Context, string) (active.State, error) {
+					st.Note = note
+					return st, nil
+				},
+			})
+			if !errors.Is(err, errBack) || strings.Contains(out.String(), note) != (page == "d") {
+				t.Fatal("late diagnostic missing or printed on the full ticket", err)
+			}
+			if next, _ := readLine(in); next != "next input" || strings.Count(out.String(), ticketBegin) > 1 {
+				t.Fatal("status update consumed input or reprinted the ticket")
+			}
+		})
+	}
+}
+
 func TestReceiptGuideFitsTerminal(t *testing.T) {
 	answer := grant.Ticket{Claims: grant.Claims{Issuer: make(ed25519.PublicKey, ed25519.PublicKeySize), DeviceName: strings.Repeat("控制端", 25)}}
 	fp := sessionFingerprint(answer.Claims.Issuer)

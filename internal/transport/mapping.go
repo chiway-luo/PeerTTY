@@ -100,14 +100,33 @@ func (c *gatheringSocket) WriteTo(b []byte, dst net.Addr) (int, error) {
 }
 
 func (c *gatheringSocket) ReadFrom(b []byte) (int, net.Addr, error) {
-	n, src, err := c.UDPConn.ReadFrom(b)
-	if udp, ok := src.(*net.UDPAddr); err == nil && n > 0 && ok {
-		response := bindingMessage(b[:n], stun.BindingSuccess)
-		if response != nil && hasMappedAddress(response) {
-			c.confirmServer(normalizeAddrPort(udp.AddrPort()), response.TransactionID)
+	for {
+		n, src, err := c.UDPConn.ReadFrom(b)
+		udp, ok := src.(*net.UDPAddr)
+		if err != nil || n <= 0 || !ok || !stun.IsMessage(b[:n]) {
+			return n, src, err
 		}
+		from := normalizeAddrPort(udp.AddrPort())
+		msg := stun.Message{Raw: b[:n]}
+		if msg.Decode() != nil {
+			return n, src, err
+		}
+		if msg.Type == stun.BindingSuccess && hasMappedAddress(&msg) {
+			c.confirmServer(from, msg.TransactionID)
+		} else if isICERequest(&msg) && c.fromDiscoveryServer(from) {
+			// A proxy can replace the sender with the original STUN
+			// destination. Pion would learn it as a peer-reflexive
+			// candidate and send ICE checks to it from every interface.
+			continue
+		}
+		return n, src, err
 	}
-	return n, src, err
+}
+
+func (c *gatheringSocket) fromDiscoveryServer(from netip.AddrPort) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.confirmed, from)
 }
 
 func bindingMessage(raw []byte, kind stun.MessageType) *stun.Message {
@@ -123,6 +142,11 @@ func bindingMessage(raw []byte, kind stun.MessageType) *stun.Message {
 
 // Accept the same two address attributes as Pion's STUN gatherer.
 func hasMappedAddress(msg *stun.Message) bool {
+	_, ok := mappedAddress(msg)
+	return ok
+}
+
+func mappedAddress(msg *stun.Message) (netip.AddrPort, bool) {
 	var addr stun.XORMappedAddress
 	err := addr.GetFrom(msg)
 	if errors.Is(err, stun.ErrAttributeNotFound) {
@@ -130,7 +154,11 @@ func hasMappedAddress(msg *stun.Message) bool {
 		err = legacy.GetFrom(msg)
 		addr.IP, addr.Port = legacy.IP, legacy.Port
 	}
-	return err == nil && addr.Port > 0 && addr.IP.To16() != nil && !addr.IP.IsUnspecified()
+	ip, ok := netip.AddrFromSlice(addr.IP)
+	if err != nil || !ok || addr.Port <= 0 || addr.Port > 65535 || ip.Unmap().IsUnspecified() {
+		return netip.AddrPort{}, false
+	}
+	return netip.AddrPortFrom(ip.Unmap(), uint16(addr.Port)), true
 }
 
 func normalizeAddrPort(ap netip.AddrPort) netip.AddrPort {
@@ -181,6 +209,12 @@ func (c *gatheringSocket) confirmServer(ap netip.AddrPort, id [stun.TransactionI
 	}
 	if !slices.Contains(c.confirmed, ap) {
 		c.confirmed = append(c.confirmed, ap)
+		if s, ok := c.UDPConn.(*roamSocket); ok {
+			// The path reader runs below this wrapper. Give it the same
+			// per-socket, transaction-verified service addresses.
+			services := slices.Clone(c.confirmed)
+			s.services.Store(&services)
+		}
 		if c.signaling != nil && c.signaling.attempts != nil {
 			if local, ok := c.LocalAddr().(*net.UDPAddr); ok {
 				c.signaling.attempts.confirm(local.AddrPort().Addr().Unmap(), ap)

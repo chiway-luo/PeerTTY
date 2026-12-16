@@ -31,10 +31,7 @@ func (t *Console) host(ctx context.Context) error {
 }
 
 func (t *Console) hostWith(ctx context.Context, services hostStartServices) error {
-	if t.fullScreen {
-		t.line("正在读取本机授权状态…")
-	}
-	if current, err := services.status(ctx, t.KeyPath); err == nil {
+	if current, err := t.readGrantStatus(ctx, services.status); err == nil {
 		if current.OneShot {
 			return active.ErrOneShot
 		}
@@ -60,7 +57,11 @@ func (t *Console) hostWith(ctx context.Context, services hostStartServices) erro
 	if err != nil {
 		return err
 	}
-	st, err := services.start(ctx, active.Options{Role: "host", Key: t.KeyPath, Port: t.SSHPort, TTL: ttl, STUN: t.STUN, RequireScoped: current.ScopedOnly})
+	port := t.SSHPort
+	if current.Builtin {
+		port = 0
+	}
+	st, err := services.start(ctx, active.Options{Role: "host", Key: t.KeyPath, Port: port, TTL: ttl, STUN: t.STUN, RequireScoped: current.ScopedOnly, Builtin: current.Builtin})
 	if err != nil {
 		return err
 	}
@@ -294,8 +295,9 @@ func (t *Console) describeOffer(st active.State, offer grant.Ticket) {
 	t.line("邀请中的直连地址 ·", transport.CountCandidates(offer.Claims.SDP))
 	t.line("邀请文件 ", st.Exchange)
 	t.line("有效至   ", st.Deadline.Local().Format("01-02 15:04"))
-	t.line("一次性配对码  ", st.PairingCode)
-	t.line("通过电话或另一条已确认对方身份的渠道，将配对码单独交给控制方。")
+	if st.PairingCode != "" {
+		t.line("旧版授权，请单独传递一次性配对码  ", st.PairingCode)
+	}
 	if st.Note != "" {
 		t.line("本次使用系统 SSH 认证 ·", st.Note)
 	}
@@ -349,18 +351,22 @@ func (t *Console) hostInputPrompt(st active.State, offer grant.Ticket, pending *
 	}
 	t.setStatusRow("回执已核验 · 等待本机批准", grantClock(st))
 	if t.terminalUI() {
-		fmt.Fprint(t.pageOut(), t.view().hostApproval(offer, *pending))
+		fmt.Fprint(t.pageOut(), t.view().hostApproval(offer, *pending, st.Elevated))
 		return
 	}
 	showSessionIdentity(t.pageOut(), "请求控制的设备", pending.Claims.Issuer, pending.Claims.DeviceName)
-	t.line("可与控制方回执页上的本次会话指纹核对。")
+	t.line("请通过电话等可信渠道核对控制方回执页上的本次会话指纹，指纹不符请撤销。")
 	t.notice("32", "✓", "回执已核验。关闭菜单后，此设备仍可在授权期内打开多个终端。")
-	if len(pending.Claims.SSHLoginKey) > 0 {
+	if offer.BuiltinSSH() && st.Elevated {
+		t.notice("33", "!", adminApproval(offer.Claims.SSHUser))
+	} else if offer.BuiltinSSH() {
+		fmt.Fprintf(t.out, "内置 SSH · 批准后可使用当前账号 %s 执行命令及读写文件。\n", offer.Claims.SSHUser)
+	} else if len(pending.Claims.SSHLoginKey) > 0 {
 		fmt.Fprintf(t.out, "批准后可直接登录当前账号 %s。\n", offer.Claims.SSHUser)
 	} else {
 		fmt.Fprintln(t.out, "批准后允许这台设备连接本机 SSH。"+systemAccountScope+"，每次登录均需通过系统认证。")
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+	if !st.Elevated && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
 		fmt.Fprintln(t.out, "登录后，对方可以按该账号已有的 sudo 规则执行管理员命令。")
 	}
 	fmt.Fprint(t.out, "y 批准本次连接，r 重选回执，q 撤销 > ")
@@ -386,7 +392,9 @@ func (t *Console) askDurationWith(ctx context.Context, initial localssh.Check, s
 	if t.fullScreen {
 		watch, cancel := context.WithCancel(ctx)
 		defer cancel()
-		updates = subscribe(watch, t.SSHPort, initial)
+		if !initial.Builtin {
+			updates = subscribe(watch, t.SSHPort, initial)
+		}
 		t.clearPage()
 		fmt.Fprint(t.out, "\x1b[3;r\x1b[3;1H")
 		defer func() {

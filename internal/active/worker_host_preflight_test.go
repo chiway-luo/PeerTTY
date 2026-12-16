@@ -42,9 +42,9 @@ func TestHostWorkerRequiresScopedPreflightOrPublishesExplicitFallback(t *testing
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				deadline := time.Now().Add(time.Minute)
-				w := &worker{Options: Options{PairingCode: fixtureCode, Role: "host", Port: 22, RequireScoped: tc.requireScoped},
+				w := &worker{Options: Options{Role: "host", Port: 22, RequireScoped: tc.requireScoped},
 					dir: dir, key: host, approval: make(chan grant.Ticket),
-					state: State{PairingCode: fixtureCode, ID: "fixture", Role: "host", Phase: "gathering", Deadline: deadline},
+					state: State{ID: "fixture", Role: "host", Phase: "gathering", Deadline: deadline},
 				}
 				p := &hostFixturePeer{controllerFixturePeer: controllerFixturePeer{ctx: ctx}}
 				done := make(chan error, 1)

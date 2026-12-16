@@ -18,13 +18,18 @@ func (t *Console) settings(ctx context.Context) error {
 			stun = "none"
 		}
 		t.option("1", "STUN 服务  "+stun)
-		t.option("2", "本机 SSH 端口  "+strconv.Itoa(t.SSHPort))
+		t.option("2", "本机 SSH 端口  "+strconv.Itoa(t.SSHPort)+"（仅系统模式）")
 		t.option("3", "默认授权时长  "+ttlLabel(t.TTL))
 		copyState := "开启"
 		if t.NoClipboard {
 			copyState = "关闭"
 		}
 		t.option("4", "凭证自动复制  "+copyState)
+		backend := "系统 OpenSSH"
+		if t.builtinHost() {
+			backend = "内置 SSH"
+		}
+		t.option("5", "切换 SSH 模式  当前使用"+backend)
 		t.option("0", "返回主菜单")
 		choice, err := t.prompt(ctx, "选择要修改的默认设置 > ")
 		if err != nil {
@@ -75,6 +80,16 @@ func (t *Console) settings(ctx context.Context) error {
 			if err := t.toggleClipboard(); err != nil {
 				return err
 			}
+		case "5":
+			mode := "builtin"
+			if t.builtinHost() {
+				mode = "system"
+			}
+			if err := saveSettings(t.KeyPath, persistedSettings{SSHMode: &mode}); err != nil {
+				return err
+			}
+			t.SSHMode = mode
+			t.notice("32", "✓", "已保存 SSH 模式，下一次配对生效。")
 		default:
 			// Scripts for the original form send a STUN value and then a
 			// port. Preserve their atomic two-field update.
@@ -113,6 +128,8 @@ func (t *Console) setConnectionDefaults(input string, port int, portEntered bool
 	}
 	if portEntered {
 		changes.SSHPort = &port
+		mode := "system"
+		changes.SSHMode = &mode
 	}
 	if err := saveSettings(t.KeyPath, changes); err != nil {
 		return err
@@ -121,6 +138,10 @@ func (t *Console) setConnectionDefaults(input string, port int, portEntered bool
 		t.STUN, t.stunSource = input, "配置文件 "+settingsPath(t.KeyPath)
 	}
 	t.SSHPort = port
+	if portEntered {
+		t.SSHMode = "system"
+		t.line("指定端口后使用系统 OpenSSH。可选 5 切换回内置 SSH。")
+	}
 	t.notice("32", "✓", "连接设置已应用。")
 	if path := settingsPath(t.KeyPath); path != "" && changes != (persistedSettings{}) {
 		t.line("本地配置 ", path)

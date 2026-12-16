@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"peertty/internal/builtinssh"
 	"peertty/internal/localssh"
 )
 
@@ -21,6 +22,23 @@ func (t *Console) option(key, label string) {
 
 func (t *Console) hostReady(ctx context.Context) (localssh.Check, error) {
 	var state localssh.Check
+	if t.builtinHost() {
+		if err := ctx.Err(); err != nil {
+			return state, err
+		}
+		account, err := builtinssh.Current()
+		if err != nil {
+			return state, err
+		}
+		elevated, err := builtinssh.Elevated()
+		if err != nil {
+			return state, fmt.Errorf("检查内置 SSH 权限失败: %w", err)
+		}
+		state = builtinCheck(account.Name, elevated)
+		color, mark := sshIndicator(state)
+		t.notice(color, mark, state.Message)
+		return state, nil
+	}
 	err := t.checkSSH(ctx, true, func() localssh.Check {
 		state = localssh.CheckHost(ctx, t.SSHPort)
 		return state
@@ -28,7 +46,21 @@ func (t *Console) hostReady(ctx context.Context) (localssh.Check, error) {
 	return state, err
 }
 
+func builtinCheck(name string, elevated bool) localssh.Check {
+	state := localssh.Check{Ready: true, ScopedOnly: true, Builtin: true, Elevated: elevated,
+		Message: "内置 SSH 已就绪 · 仅允许当前账号 " + name,
+		Detail:  "无需系统 SSH 或 22 端口。选 3 → 5 可切换系统模式。"}
+	if elevated {
+		state.Message = "管理员权限 · 内置 SSH 已就绪 · " + name
+		state.Detail = "批准后对方可用管理员权限操作本机。"
+	}
+	return state
+}
+
 func sshIndicator(st localssh.Check) (string, string) {
+	if st.Elevated {
+		return "33", "!"
+	}
 	if st.Closed && st.Ready {
 		return "33", "○"
 	}

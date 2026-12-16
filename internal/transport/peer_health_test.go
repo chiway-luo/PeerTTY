@@ -15,6 +15,21 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
+func TestQuietPairStartsSearchBeforeReportingLoss(t *testing.T) {
+	start := time.Now()
+	var samples iceRoundTrips
+	pair := webrtc.ICECandidatePairStats{LocalCandidateID: "one", RemoteCandidateID: "two", ResponsesReceived: 9}
+	samples.healthy(start, pair, true)
+	early := start.Add(2 * iceKeepaliveInterval)
+	if samples.quiet(early.Add(-time.Millisecond)) || !samples.quiet(early) || !samples.healthy(early, pair, true) {
+		t.Fatal("early search changed the disconnect window")
+	}
+	pair.ResponsesReceived++
+	if !samples.healthy(early, pair, true) || samples.quiet(early) {
+		t.Fatal("a fresh round trip must stop early recovery")
+	}
+}
+
 func TestICEHealthRequiresFreshRoundTripsOnTheSelectedPair(t *testing.T) {
 	start := time.Now()
 	var replies iceRoundTrips

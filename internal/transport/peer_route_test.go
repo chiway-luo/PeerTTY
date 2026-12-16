@@ -14,7 +14,7 @@ func TestStandbyRequiresFreshProofOnADifferentInterface(t *testing.T) {
 	now := time.Now()
 	primary := &webrtc.ICECandidate{Address: "10.1.0.1", Port: 4040, Protocol: webrtc.ICEProtocolUDP, Typ: webrtc.ICECandidateTypeHost}
 	p := &Peer{interfaces: map[string]string{"10.1.0.1": "wifi", "2001:db8::1": "wifi", "10.2.0.1": "ethernet", "10.3.0.1": "vpn"},
-		localBases: candidateBases("a=candidate:1 1 udp 100 203.0.113.5 45000 typ srflx raddr 10.2.0.1 rport 40001\r\n")}
+		localBases: inspectLocalICE("a=candidate:1 1 udp 100 203.0.113.5 45000 typ srflx raddr 10.2.0.1 rport 40001\r\n").bases}
 	report := webrtc.StatsReport{}
 	add := func(id, ip string, port int, age time.Duration, rtt float64) {
 		report[id] = webrtc.ICECandidateStats{IP: ip, Port: int32(port), Protocol: "udp", CandidateType: webrtc.ICECandidateTypeHost}
@@ -25,14 +25,14 @@ func TestStandbyRequiresFreshProofOnADifferentInterface(t *testing.T) {
 	add("mapped", "203.0.113.5", 45000, 0, 0.020)
 	add("other", "10.3.0.1", 4050, 0, 0.075)
 	pair := webrtc.NewICECandidatePair(primary, primary)
-	if got := p.describeRoute(pair, report, now); got != "udp host/host · wifi · 备用 ethernet" {
+	if got := p.describeRoute(pair, report, now); got != "udp host/host · IPv4 · wifi · 备用 ethernet" {
 		t.Fatal(got)
 	}
 	add("mapped", "203.0.113.5", 45000, roundTripTimeout+time.Second, 0.020)
-	if got := p.describeRoute(pair, report, now); got != "udp host/host · wifi · 备用 vpn" {
+	if got := p.describeRoute(pair, report, now); got != "udp host/host · IPv4 · wifi · 备用 vpn" {
 		t.Fatal(got)
 	}
-	if got := p.describeRoute(pair, report, now.Add(roundTripTimeout+time.Second)); got != "udp host/host · wifi" {
+	if got := p.describeRoute(pair, report, now.Add(roundTripTimeout+time.Second)); got != "udp host/host · IPv4 · wifi" {
 		t.Fatal(got)
 	}
 }

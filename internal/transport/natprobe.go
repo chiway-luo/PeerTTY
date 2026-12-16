@@ -172,7 +172,7 @@ type probeTarget struct {
 	err  error
 }
 
-func probeMappings(ctx context.Context, conn *net.UDPConn, servers []probeTarget, retry time.Duration) NATReport {
+func probeMappings(ctx context.Context, conn net.PacketConn, servers []probeTarget, retry time.Duration) NATReport {
 	report := NATReport{Probes: make([]MappingProbe, len(servers))}
 	if local, ok := conn.LocalAddr().(*net.UDPAddr); ok {
 		report.Local = local.AddrPort()
@@ -196,15 +196,25 @@ func probeMappings(ctx context.Context, conn *net.UDPConn, servers []probeTarget
 	}
 	send := func() {
 		for _, i := range pending {
-			_, _ = conn.WriteToUDPAddrPort(requests[i], servers[i].addr)
+			_, _ = conn.WriteTo(requests[i], net.UDPAddrFromAddrPort(servers[i].addr))
 		}
 	}
 	deadline := time.Now().Add(probeTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetReadDeadline(time.Now()) })
-	defer stop()
+	// The caller may retain this socket for a verified return path. Finish
+	// the interrupt before the next reader takes over its deadline.
+	interrupted := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.SetReadDeadline(time.Now())
+		close(interrupted)
+	})
+	defer func() {
+		if !stop() {
+			<-interrupted
+		}
+	}()
 	buf := make([]byte, 1500)
 	next := time.Now()
 	for len(pending) > 0 && time.Now().Before(deadline) && ctx.Err() == nil {
@@ -213,10 +223,12 @@ func probeMappings(ctx context.Context, conn *net.UDPConn, servers []probeTarget
 			next = time.Now().Add(retry)
 		}
 		_ = conn.SetReadDeadline(minTime(next, deadline))
-		n, from, err := conn.ReadFromUDPAddrPort(buf)
-		if err != nil {
+		n, addr, err := conn.ReadFrom(buf)
+		udp, ok := addr.(*net.UDPAddr)
+		if err != nil || !ok {
 			continue
 		}
+		from := udp.AddrPort()
 		msg := stun.Message{Raw: append([]byte(nil), buf[:n]...)}
 		if msg.Decode() != nil || msg.Type != stun.BindingSuccess {
 			continue

@@ -25,6 +25,7 @@ const stunFlagSource = "启动参数 -stun"
 type persistedSettings struct {
 	STUN        *string `json:"stun,omitempty"`
 	SSHPort     *int    `json:"ssh_port,omitempty"`
+	SSHMode     *string `json:"ssh_mode,omitempty"`
 	TTL         *string `json:"ttl,omitempty"`
 	NoClipboard *bool   `json:"no_clipboard,omitempty"`
 }
@@ -71,6 +72,9 @@ func applySavedSettings(opts *Settings) {
 	if !opts.ExplicitSSHPort && saved.SSHPort != nil && *saved.SSHPort >= 1 && *saved.SSHPort <= 65535 {
 		opts.SSHPort = *saved.SSHPort
 	}
+	if opts.SSHMode == "" && !opts.ExplicitSSHPort && saved.SSHMode != nil && (*saved.SSHMode == "builtin" || *saved.SSHMode == "system") {
+		opts.SSHMode = *saved.SSHMode
+	}
 	if !opts.ExplicitTTL && saved.TTL != nil {
 		if d, err := time.ParseDuration(*saved.TTL); err == nil && d > 0 && d <= grant.MaxTTL {
 			opts.TTL = d
@@ -98,6 +102,9 @@ func saveSettings(keyPath string, changes persistedSettings) error {
 		}
 		if changes.SSHPort != nil {
 			saved.SSHPort = changes.SSHPort
+		}
+		if changes.SSHMode != nil {
+			saved.SSHMode = changes.SSHMode
 		}
 		if changes.NoClipboard != nil {
 			saved.NoClipboard = changes.NoClipboard

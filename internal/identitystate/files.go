@@ -165,20 +165,20 @@ func update(path string, limit int64, edit func([]byte) ([]byte, error), durable
 	if int64(len(data)) > limit {
 		return fmt.Errorf("%s 超过 %d 字节", path, limit)
 	}
-	return replace(path, data, durable)
+	return replace(path, data, durable, os.CreateTemp)
 }
 
 // Replace publishes a complete owner-only file. The caller holds the lock
 // protecting the corresponding state for the whole replacement.
 func Replace(path string, data []byte) error {
-	return replace(path, data, false)
+	return replace(path, data, false, os.CreateTemp)
 }
 
-func replace(path string, data []byte, durable bool) error {
+func replace(path string, data []byte, durable bool, createTemp func(string, string) (*os.File, error)) error {
 	if err := EnsureDir(path); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".peertty-state-*")
+	tmp, err := createTemp(filepath.Dir(path), ".peertty-state-*")
 	if err != nil {
 		return err
 	}

@@ -73,7 +73,7 @@ func TestControllerGrantRecoveryAndLocalEnd(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				w := &worker{Options: Options{PairingCode: fixtureCode, Role: "control", Key: filepath.Join(dir, "device.key"), Offer: offer},
+				w := &worker{Options: Options{Role: "control", Key: filepath.Join(dir, "device.key"), Offer: offer},
 					key: control, dir: dir, state: State{Phase: "gathering", Deadline: offer.Deadline()}}
 				wire := &grantLifecycleFixture{replies: make(chan string)}
 				if mode == "stream write failed" {

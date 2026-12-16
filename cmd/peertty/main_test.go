@@ -260,6 +260,10 @@ func TestCLISessionValidationDoesNotAcquireOrLeakIdentity(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "missing")
 	offer := filepath.Join(dir, "offer")
+	legacy := filepath.Join(dir, "legacy.offer")
+	if err := (grant.Ticket{Claims: grant.Claims{Version: 4}}).WriteNew(legacy); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name   string
 		args   []string
@@ -270,7 +274,9 @@ func TestCLISessionValidationDoesNotAcquireOrLeakIdentity(t *testing.T) {
 		{name: "offer required", args: []string{"host", "-key", key, "-peer", fp}, wanted: "provide -key"},
 		{name: "identity file missing", args: []string{"host", "-key", missing, "-offer", offer, "-peer", fp}, cause: os.ErrNotExist},
 		{name: "host invalid TTL", args: []string{"host", "-key", key, "-offer", offer, "-peer", fp, "-ttl", "0s"}, wanted: "TTL"},
-		{name: "connect offer file missing", args: []string{"connect", "-key", key, "-offer", offer, "-peer", fp, "-answer", filepath.Join(dir, "reply"), "-code-file", missing}, cause: os.ErrNotExist},
+		{name: "connect offer file missing", args: []string{"connect", "-key", key, "-offer", offer, "-peer", fp, "-answer", filepath.Join(dir, "reply")}, cause: os.ErrNotExist},
+		{name: "legacy code required", args: []string{"connect", "-key", key, "-offer", legacy, "-answer", filepath.Join(dir, "reply")}, wanted: "-code-file"},
+		{name: "legacy code file missing", args: []string{"connect", "-key", key, "-offer", legacy, "-answer", filepath.Join(dir, "reply"), "-code-file", missing}, cause: os.ErrNotExist},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if out, err := commandOutput(t, tc.args...); out != "" || err == nil || tc.cause != nil && !errors.Is(err, tc.cause) || tc.wanted != "" && !strings.Contains(err.Error(), tc.wanted) {

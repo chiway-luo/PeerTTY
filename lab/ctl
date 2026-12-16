@@ -18,6 +18,9 @@ LAB = Path(__file__).resolve().parent
 LIMA = LAB / ".lima"
 ENV = dict(os.environ, LIMA_HOME=str(LIMA))
 ROLES = ("engineer", "device")
+NETWORK_CASES = ("nat", "nat-remap", "faults", "weak", "stale-flow", "tcp", "handover", "long",
+                 "bounce", "inflight", "before-connect", "nat-switch", "nat-switch-remap", "nat-closed",
+                 "nat-delayed", "nat-idle", "nat-resume")
 LAN = {"engineer": "10.77.1.2", "device": "10.77.2.2"}
 OBSERVER = {"engineer": "198.19.1.2", "device": "198.19.2.2"}
 # Linux netem parameters in engineer -> device, then device -> engineer order.
@@ -298,6 +301,10 @@ def main():
     recovery.add_argument("--binary", required=True, help="current Linux ARM64 binary")
     recovery.add_argument("--case", choices=("asymmetric", "bursts", "remap", "weak", "stale-flow", "tcp"),
                           help="run only this part of the matrix")
+    network = cmd.add_parser("builtin-network", help="exercise built-in SSH across the two isolated guest networks")
+    network.add_argument("--binary", required=True, help="Linux ARM64 binary to stage temporarily")
+    network.add_argument("--rounds", type=int, default=1)
+    network.add_argument("--case", action="append", dest="scenarios", choices=NETWORK_CASES)
     profile = cmd.add_parser("profile")
     profile.add_argument("name", choices=PROFILES)
     edge = profile.add_mutually_exclusive_group()
@@ -337,6 +344,19 @@ def main():
             binary = str(Path(args.binary).resolve(strict=True))
             legacy = str(Path(args.udp_only_binary).resolve(strict=True)) if args.udp_only_binary else None
             transport_check(binary, legacy)
+        elif args.action == "builtin-network":
+            sys.dont_write_bytecode = True
+            from builtin_network_check import run_matrix
+            binary = Path(args.binary).resolve(strict=True)
+            if args.rounds < 1 or not binary.is_file():
+                raise ValueError("provide a binary and a positive round count")
+            original = active_profile()
+            try:
+                run_matrix(binary, args.rounds, args.scenarios or NETWORK_CASES, apply_pair, guest)
+            finally:
+                apply_pair(*original)
+                active_profile()
+                print("restored", *original, flush=True)
         elif args.action == "recovery-check":
             sys.dont_write_bytecode = True
             from recovery_check import check_recovery

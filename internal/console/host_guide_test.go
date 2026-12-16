@@ -20,10 +20,9 @@ import (
 
 func TestHostGuideFitsTerminal(t *testing.T) {
 	st := active.State{
-		PairingCode: "11111111-22222222-33333333-44444444",
-		Deadline:    time.Date(2026, 11, 25, 18, 30, 0, 0, time.Local),
-		Exchange:    "/fixture/session.offer",
-		Note:        strings.Repeat("fixture diagnostic ", 20),
+		Deadline: time.Date(2026, 11, 25, 18, 30, 0, 0, time.Local),
+		Exchange: "/fixture/session.offer",
+		Note:     strings.Repeat("fixture diagnostic ", 20),
 	}
 	for _, size := range [][2]int{{32, 14}, {36, 12}, {40, 12}, {46, 24}, {60, 18}, {80, 24}, {120, 30}} {
 		for _, color := range []bool{true, false} {
@@ -45,17 +44,16 @@ func TestHostGuideFitsTerminal(t *testing.T) {
 						}
 					}
 				}
-				// Very narrow windows can wrap a code between its groups.
+				if strings.Contains(visible, "配对码") || strings.Contains(visible, "3. ") {
+					t.Fatal("unexpected extra pairing step")
+				}
 				flat := strings.Join(strings.Fields(visible), "")
 				rest := flat
-				for _, want := range []string{"1.", "私发", "已复制", "2.", "一次性配对码", string(st.PairingCode), "授权有效至11-2518:30", "3.", "读取剪贴板回执", "回车"} {
+				for _, want := range []string{"1.", "私发", "已复制", "授权有效至11-2518:30", "2.", "读取剪贴板回执", "回车"} {
 					var ok bool
 					if _, rest, ok = strings.Cut(rest, want); !ok {
 						t.Fatalf("missing or misplaced %q\n%s", want, visible)
 					}
-				}
-				if size[0] >= 36 && !strings.Contains(visible, string(st.PairingCode)) {
-					t.Fatal("code wraps despite room for the entire value")
 				}
 				if strings.Contains(visible, st.Exchange) || strings.Contains(visible, "直连地址") || strings.Contains(visible, st.Note) {
 					t.Fatal("diagnostics displaced pairing instructions")
@@ -73,7 +71,7 @@ func TestCompactHostApprovalKeepsIdentityAndScopeInView(t *testing.T) {
 		if scoped {
 			answer.Claims.SSHLoginKey = make(ed25519.PublicKey, ed25519.PublicKeySize)
 		}
-		text := ansi.Strip("回执已核验 · 等待本机批准\n" + v.heading("被控面板") + v.hostApproval(offer, answer))
+		text := ansi.Strip("回执已核验 · 等待本机批准\n" + v.heading("被控面板") + v.hostApproval(offer, answer, false))
 		if strings.Count(text, "\n")+1 > v.height {
 			t.Fatal("approval panel scrolls past the device being approved")
 		}
@@ -120,7 +118,7 @@ func TestHostGuideReportsClipboardOutcome(t *testing.T) {
 				}
 				return tc.status, tc.copyErr
 			}}
-			st := active.State{Phase: "waiting", Role: "host", PairingCode: fixtureCode}
+			st := active.State{Phase: "waiting", Role: "host"}
 			c.showHostGuide(t.Context(), st, offer, tc.copyOn)
 			shown := out.String()
 			if !strings.Contains(shown, tc.want) || strings.Contains(shown, "已复制") != (tc.name == "copied") || strings.Contains(shown, ticketBegin) {

@@ -30,7 +30,7 @@ func TestFileSessionStatusAndRevocation(t *testing.T) {
 		t.Run(test.phase+"-"+test.side, func(t *testing.T) {
 			dir := t.TempDir()
 			hostKey, controlKey := filepath.Join(dir, "host"), filepath.Join(dir, "control")
-			offer, answer, code := filepath.Join(dir, "invite"), filepath.Join(dir, "answer"), filepath.Join(dir, "code")
+			offer, answer := filepath.Join(dir, "invite"), filepath.Join(dir, "answer")
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -69,18 +69,14 @@ func TestFileSessionStatusAndRevocation(t *testing.T) {
 			}
 			port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 			hostIn, _, log := start("host", "-key", hostKey, "-offer", offer, "-ttl", "1m", "-stun", "none", "-ssh-port", port)
-			const prefix = "Pairing code (deliver separately): "
+			const prefix = "Share "
 			for log.Scan() && !strings.HasPrefix(log.Text(), prefix) {
 			}
-			pair, ok := strings.CutPrefix(log.Text(), prefix)
-			if !ok {
+			if !strings.Contains(log.Text(), "Host fingerprint") {
 				t.Fatal("host did not publish an invitation")
 			}
 			if !log.Scan() || !strings.Contains(log.Text(), "Your SSH server decides which accounts may log in") {
 				t.Fatal("file approval omitted the scope of system SSH access")
-			}
-			if err = os.WriteFile(code, []byte(pair), 0600); err != nil {
-				t.Fatal(err)
 			}
 			check := func(key, role, phase string, terminals int) active.State {
 				t.Helper()
@@ -97,7 +93,7 @@ func TestFileSessionStatusAndRevocation(t *testing.T) {
 			}
 			var target *net.TCPConn
 			if test.side == "control" || test.phase == "ready" {
-				_, output, log := start("connect", "-key", controlKey, "-offer", offer, "-answer", answer, "-code-file", code, "-stun", "none")
+				_, output, log := start("connect", "-key", controlKey, "-offer", offer, "-answer", answer, "-stun", "none")
 				if !log.Scan() || !strings.Contains(log.Text(), "for approval") {
 					t.Fatal("controller did not publish a receipt")
 				}

@@ -36,7 +36,7 @@ func (k *receiptKeys) readAvailable(in *os.File, ready func() (bool, error)) (st
 		}
 		// None of the panel commands needs more than 16 bytes.
 		if len(k.partial) < 17 {
-			k.partial = append(k.partial, b[0])
+			k.partial = trimFocusReport(append(k.partial, b[0]))
 		}
 	}
 	return "", false, nil

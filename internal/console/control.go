@@ -60,13 +60,16 @@ func RunProxy(ctx context.Context, end bridge.Endpoint, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	codePath := h.Offer + ".pair"
-	code, err := grant.ReadPairingCode(codePath)
-	if err != nil {
-		return err
-	}
-	if err = os.Remove(codePath); err != nil {
-		return err
+	var code grant.PairingCode
+	if offer.RequiresPairingCode() {
+		codePath := h.Offer + ".pair"
+		code, err = grant.ReadPairingCode(codePath)
+		if err != nil {
+			return err
+		}
+		if err = os.Remove(codePath); err != nil {
+			return err
+		}
 	}
 	var key ed25519.PrivateKey
 	if offer.Pinned() {
@@ -114,10 +117,17 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 	if !t.terminalUI() {
 		fmt.Fprintln(t.out, "控制设备 · 输入 q 返回")
 	}
-	if err := t.checkSSH(ctx, false, services.check); err != nil {
-		return err
+	offer, text, err := t.readInvitation(ctx, invitation, services.status)
+	if errors.Is(err, errInvitationLink) {
+		st, err := services.status(ctx, t.KeyPath)
+		if err != nil {
+			return err
+		}
+		if err := t.linkSSH(ctx, st); err != nil {
+			return err
+		}
+		return errBack
 	}
-	offer, text, err := t.readInvitation(ctx, invitation)
 	if err != nil {
 		return err
 	}
@@ -151,15 +161,24 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 	} else if !errors.Is(statusErr, active.ErrInactive) {
 		return statusErr
 	}
-	code, err := t.askPairingCode(ctx, offer)
-	if err != nil {
-		return err
+	var code grant.PairingCode
+	if offer.RequiresPairingCode() {
+		code, err = t.askPairingCode(ctx, offer)
+		if err != nil {
+			return err
+		}
 	}
 	t.notice("32", "✓", fmt.Sprintf("邀请签名已核验，有效至 %s。", offer.Deadline().Local().Format("15:04:05")))
 	showSessionIdentity(t.out, "被控设备", offer.Claims.Issuer, offer.Claims.DeviceName)
 	user, scoped, err := t.askLoginUser(ctx, offer)
 	if err != nil {
 		return err
+	}
+	builtin := scoped && offer.Reusable() && t.builtinHost() && t.SSHConfig == ""
+	if !builtin {
+		if err := t.checkSSH(ctx, false, services.check); err != nil {
+			return err
+		}
 	}
 	var identity string
 	if !scoped {
@@ -169,7 +188,7 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 		}
 	}
 	if offer.Reusable() {
-		st, err := services.start(ctx, active.Options{Role: "control", Key: t.KeyPath, STUN: t.STUN, User: user, Identity: identity, SSHConfig: t.SSHConfig, Offer: offer, Scoped: scoped, PairingCode: code})
+		st, err := services.start(ctx, active.Options{Role: "control", Key: t.KeyPath, STUN: t.STUN, User: user, Identity: identity, SSHConfig: t.SSHConfig, Offer: offer, Scoped: scoped, PairingCode: code, Builtin: builtin})
 		if err != nil {
 			return err
 		}
@@ -188,8 +207,10 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 	if err = offer.WriteNew(h.Offer); err != nil {
 		return err
 	}
-	if err = os.WriteFile(h.Offer+".pair", []byte(code), 0600); err != nil {
-		return err
+	if offer.RequiresPairingCode() {
+		if err = os.WriteFile(h.Offer+".pair", []byte(code), 0600); err != nil {
+			return err
+		}
 	}
 	alias := "peertty-" + strings.TrimPrefix(peer, "sha256:")
 	args := sshArgs(exe, "_menu-proxy", active.State{Alias: alias, Identity: identity, User: user, SSHConfig: t.SSHConfig}, RemoteCommand{})
@@ -220,11 +241,53 @@ func (t *Console) controlWith(ctx context.Context, invitation string, services c
 	return nil
 }
 
-func (t *Console) readInvitation(ctx context.Context, input string) (grant.Ticket, bool, error) {
+var errInvitationLink = errors.New("从邀请页打开当前授权")
+
+const waitingForInvitation = "等待邀请 · 本机暂无授权"
+
+// Another window may establish a grant while this window is waiting for an
+// invitation. Keep the same line reader and reserve the top row before the
+// first keystroke. Never reinterpret a partial paste as a menu command.
+func (t *Console) invitationField(ctx context.Context, status func(context.Context, string) (active.State, error)) (string, error) {
+	const field = "邀请文件路径或整段邀请文本\n粘贴被控方发来的邀请，或输入 p 从剪贴板读取 > "
+	if !t.fullScreen {
+		return t.prompt(ctx, field)
+	}
+	t.setStatusRow("", waitingForInvitation)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	refresh := func() {
+		st, err := status(ctx, t.KeyPath)
+		switch {
+		case errors.Is(err, active.ErrInactive):
+			t.setStatusRow("", waitingForInvitation)
+		case err != nil:
+			t.setStatusRow("", "暂时无法读取授权 · 回车返回主菜单")
+		case st.Role == "control" && st.Phase == "ready" && !st.OneShot:
+			t.setStatusRow("", "已连接 · /link 打开 SSH 终端")
+		default:
+			t.setStatusRow("", phaseName(st)+" · 回车查看当前授权")
+		}
+	}
+	prompt := t.view().fieldPrompt(field, "输入后按回车   留空或 q 返回主菜单")
+	value, err := t.askRefreshing(ctx, prompt, ticker.C, refresh)
+	if err == nil {
+		switch value {
+		case "q", "Q", "":
+			return "", errBack
+		case "/link":
+			return "", errInvitationLink
+		}
+	}
+	return value, err
+}
+
+func (t *Console) readInvitation(ctx context.Context, input string, status func(context.Context, string) (active.State, error)) (grant.Ticket, bool, error) {
+	defer t.setActivity("")
 	for {
 		if input == "" {
 			var err error
-			input, err = t.prompt(ctx, "邀请文件路径或整段邀请文本\n粘贴被控方发来的邀请，或输入 p 从剪贴板读取 > ")
+			input, err = t.invitationField(ctx, status)
 			if err != nil {
 				return grant.Ticket{}, false, err
 			}
@@ -244,6 +307,7 @@ func (t *Console) readInvitation(ctx context.Context, input string) (grant.Ticke
 		if err == nil || !t.terminalUI() {
 			return offer, text, err
 		}
+		t.setStatusRow("", waitingForInvitation)
 		t.notice("33", "!", "无法读取邀请 · "+err.Error())
 		input = ""
 	}
@@ -251,6 +315,18 @@ func (t *Console) readInvitation(ctx context.Context, input string) (grant.Ticke
 
 func (t *Console) askLoginUser(ctx context.Context, offer grant.Ticket) (string, bool, error) {
 	suggested := offer.Claims.SSHUser
+	if offer.BuiltinSSH() {
+		if suggested == "" || len(suggested) > 256 || strings.HasPrefix(suggested, "-") || strings.ContainsFunc(suggested, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return "", false, errors.New("邀请中的内置 SSH 账号无效")
+		}
+		_, err := t.checkedPrompt(ctx, "远端 SSH 用户名\n内置 SSH 仅限本次授权账号 "+suggested+"，回车继续。 > ", func(input string) (string, error) {
+			if input != "" && input != suggested {
+				return "", errors.New("仅可使用邀请中的账号。其他账号请被控方切换系统 SSH 后重新邀请。")
+			}
+			return input, nil
+		})
+		return suggested, true, err
+	}
 	if !validSSHUser(suggested) {
 		suggested = ""
 	}
@@ -313,7 +389,7 @@ func (t *Console) askPairingCode(ctx context.Context, offer grant.Ticket) (grant
 	entry, stop := context.WithDeadline(ctx, offer.Deadline())
 	defer stop()
 	for {
-		input, err := t.prompt(entry, "一次性配对码\n输入被控方通过电话等可信渠道单独提供的一次性配对码 > ")
+		input, err := t.prompt(entry, "旧版邀请需要一次性配对码\n输入被控方通过电话等可信渠道单独提供的一次性配对码 > ")
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}

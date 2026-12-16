@@ -55,6 +55,10 @@ func newFallbackListener(lifetime context.Context, base transport.Net) (ice.TCPM
 type remoteICE struct {
 	contacts, mapped []netip.AddrPort
 	roamKey          string
+	returnHints      bool
+	returnPair       bool
+	returnBundle     bool
+	returnPorts      []netip.AddrPort
 	tcp              []webrtc.ICECandidateInit
 }
 
@@ -92,6 +96,18 @@ func prepareRemoteICE(desc *webrtc.SessionDescription) (remoteICE, error) {
 			result.addUDPContact(c)
 		case roamAttribute:
 			result.roamKey = attr.Value
+		case returnAttribute:
+			result.returnHints = attr.Value == "1"
+		case returnPairAttribute:
+			result.returnPair = attr.Value == "1"
+		case returnBundleAttribute:
+			result.returnBundle = attr.Value == "1"
+		case returnPortAttribute:
+			if len(result.returnPorts) < maxReturnPorts {
+				if ep, e := netip.ParseAddrPort(attr.Value); e == nil && validReturnAddress(ep) && !slices.Contains(result.returnPorts, ep) {
+					result.returnPorts = append(result.returnPorts, ep)
+				}
+			}
 		case "end-of-candidates":
 			ended = true
 			continue
@@ -101,6 +117,13 @@ func prepareRemoteICE(desc *webrtc.SessionDescription) (remoteICE, error) {
 	if !hasCandidate {
 		return remoteICE{}, errors.New("peer has no direct ICE candidate")
 	}
+	// An extra port can only refine an existing signed public candidate,
+	// never introduce a different host or a substitute for ICE.
+	result.returnPorts = slices.DeleteFunc(result.returnPorts, func(ep netip.AddrPort) bool {
+		return !result.returnHints || !slices.ContainsFunc(result.mapped, func(dst netip.AddrPort) bool {
+			return dst.Addr() == ep.Addr()
+		})
+	})
 	if hasTCP {
 		media.Attributes = initial
 		raw, err := parsed.Marshal()

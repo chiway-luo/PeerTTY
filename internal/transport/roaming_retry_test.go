@@ -186,6 +186,55 @@ func TestRoamingSearchUsesBoundedCandidateBatchesAndClosesOnlySpares(t *testing.
 	})
 }
 
+func TestVerifiedPathDuringRecoveryDoesNotSkipNextTick(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		up   bool
+		rtt  time.Duration
+		want int
+	}{
+		{"still waiting for reverse proof", false, 130 * time.Millisecond, 2},
+		{"healthy", true, 130 * time.Millisecond, 1},
+		{"just confirmed", false, time.Second, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, peer := roamingPair(t, t.Context())
+				defer r.close()
+				defer peer.close()
+				udp := &routeSearchFixture{}
+				path := wirePath{&roamSocket{UDPConn: udp}, endpoint("192.0.2.11", 13013)}
+				r.logical = wirePath{&roamSocket{UDPConn: &routeSearchFixture{}}, endpoint("192.0.2.10", 13001)}
+				r.physical, r.lastProof = path, time.Now()
+				r.confirmed[path] = r.lastProof
+				go r.searchWith(func() bool { return tc.up }, func(string) (*roamSocket, error) {
+					return nil, net.ErrClosed
+				})
+				synctest.Wait()
+				time.Sleep(pathSearchInterval)
+				synctest.Wait()
+				r.mu.Lock()
+				first, ok := r.challenges[path]
+				r.mu.Unlock()
+				if !ok || len(udp.targets()) != 1 {
+					t.Fatal("missing first path check")
+				}
+				time.Sleep(tc.rtt)
+				r.receiveOn(path, peer.keys.Load().seal(pathResponse, first.token[:]), 0)
+				time.Sleep(pathSearchInterval - tc.rtt - time.Nanosecond)
+				if len(udp.targets()) != 1 {
+					t.Fatal("extra send before next search tick")
+				}
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+				if got := len(udp.targets()); got != tc.want {
+					t.Fatalf("sent %d challenges after two ticks, want %d", got, tc.want)
+				}
+			})
+		})
+	}
+}
+
 func TestRoamingSearchRevalidatesPhysicalEgressWhileICEReportsUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, _ := roamingPair(t, t.Context())

@@ -16,6 +16,7 @@ import (
 
 	"github.com/pion/datachannel"
 	"peertty/internal/bridge"
+	"peertty/internal/builtinssh"
 	"peertty/internal/grant"
 	"peertty/internal/localssh"
 	"peertty/internal/transport"
@@ -28,6 +29,7 @@ type Options struct {
 	Offer                                      grant.Ticket
 	Scoped                                     bool
 	RequireScoped                              bool
+	Builtin                                    bool
 	PairingCode                                grant.PairingCode
 }
 
@@ -36,6 +38,8 @@ type workerPeer interface {
 	Context() context.Context
 	Connected() bool
 	CanRoam() bool
+	WaitingDetail() string
+	RecoveryDetail() string
 	Route() string
 	Close() error
 	Offer(context.Context) (string, error)
@@ -59,9 +63,15 @@ type worker struct {
 	linkCtx  context.Context
 	endLinks context.CancelFunc
 	login    *localssh.Login
+	server   *builtinssh.Server
+	approved ed25519.PublicKey
 	openSSH  sync.Mutex
 	links    sync.WaitGroup
 	stopping bool
+
+	// Read-only while a slow negotiation is still pending. The peer
+	// used for opening terminals remains nil until Channel succeeds.
+	waitingDetail func() string
 }
 
 // Serve is the detached process entry point. A closed UI never approves a reply.
@@ -79,16 +89,31 @@ func Serve(parent context.Context, in io.Reader, started io.Writer) (result erro
 	}
 	now := time.Now()
 	deadline := now.Add(opts.TTL)
+	var elevated bool
 	switch opts.Role {
 	case "host":
-		if opts.TTL <= 0 || opts.TTL > grant.MaxTTL || opts.Port < 1 || opts.Port > 65535 || (opts.RequireScoped && opts.Port != 22) {
+		if opts.TTL <= 0 || opts.TTL > grant.MaxTTL {
 			return errors.New("授权时长或 SSH 端口无效")
 		}
-		opts.PairingCode, err = grant.NewPairingCode()
-		if err != nil {
-			return err
+		if opts.Builtin {
+			if opts.Port != 0 {
+				return errors.New("内置 SSH 不接受端口参数")
+			}
+			opts.RequireScoped = true
+			elevated, err = builtinssh.Elevated()
+			if err != nil {
+				return fmt.Errorf("检查内置 SSH 权限失败: %w", err)
+			}
+			if err := guardBuiltinHost(); err != nil {
+				return fmt.Errorf("内置 SSH 进程保护未就绪: %w", err)
+			}
+		} else if opts.Port < 1 || opts.Port > 65535 || (opts.RequireScoped && opts.Port != 22) {
+			return errors.New("授权时长或 SSH 端口无效")
 		}
 	case "control":
+		if (opts.Builtin || opts.Offer.BuiltinSSH()) && !opts.Scoped {
+			return errors.New("内置 SSH 需要本次授权的账号和密钥")
+		}
 		if !opts.Offer.Reusable() {
 			return errors.New("此邀请不支持当前后台授权，请双方升级后重新配对")
 		}
@@ -119,11 +144,8 @@ func Serve(parent context.Context, in io.Reader, started io.Writer) (result erro
 	}
 	defer func() { result = errors.Join(result, os.RemoveAll(dir)) }()
 	w := &worker{Options: opts, key: key, dir: dir, approval: make(chan grant.Ticket, 1),
-		state: State{ID: filepath.Base(dir), Role: opts.Role, Deadline: deadline, Phase: "gathering", User: opts.User, Identity: opts.Identity, SSHConfig: opts.SSHConfig, RequireScoped: opts.RequireScoped}}
-	if opts.Role == "host" {
-		w.state.PairingCode = opts.PairingCode
-	}
-	closeEndpoint, err := serveControl(ctx, opts.Key, func(c *tls.Conn) { w.handle(ctx, c, cancel) })
+		state: State{ID: filepath.Base(dir), Role: opts.Role, Deadline: deadline, Phase: "gathering", User: opts.User, Identity: opts.Identity, SSHConfig: opts.SSHConfig, RequireScoped: opts.RequireScoped, Builtin: opts.Builtin, Elevated: elevated}}
+	closeEndpoint, err := serveControl(ctx, opts.Key, elevated, func(c *tls.Conn) { w.handle(ctx, c, cancel) })
 	if err != nil {
 		return err
 	}
@@ -171,9 +193,15 @@ func (w *worker) snapshot() State {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s := w.state
+	if w.waitingDetail != nil && (s.Phase == "waiting" || s.Phase == "connecting") {
+		s.Note = w.waitingDetail()
+	}
 	if s.Phase == "ready" && w.peer != nil && !w.peer.Connected() {
 		s.Phase = "disconnected"
 		s.Route = "" // no currently verified primary or standby
+		if detail := w.peer.RecoveryDetail(); detail != "" {
+			s.Note = strings.TrimSpace(detail + "\n" + s.Note)
+		}
 	} else if s.Phase == "ready" && w.peer != nil {
 		if route := w.peer.Route(); route != "" {
 			s.Route = route
@@ -223,7 +251,15 @@ func (w *worker) runWithLoginPrep(ctx context.Context, p workerPeer, prepare fun
 			name = account.Username
 		}
 		var hostKey ed25519.PublicKey
-		if w.Port == 22 {
+		makeOffer := grant.NewLoginOffer
+		if w.Builtin {
+			w.server, err = builtinssh.NewServer()
+			if err != nil {
+				return err
+			}
+			name, hostKey = w.server.User(), w.server.PublicKey()
+			makeOffer = grant.NewBuiltinOffer
+		} else if w.Port == 22 {
 			w.login, err = prepare(ctx)
 			if err == nil {
 				name, hostKey = w.login.User, w.login.HostKey
@@ -233,11 +269,8 @@ func (w *worker) runWithLoginPrep(ctx context.Context, p workerPeer, prepare fun
 				w.update(func(s *State) { s.Note = err.Error() })
 			}
 		}
-		ticket, err = grant.NewLoginOffer(w.key, sdp, name, hostKey, w.state.Deadline)
+		ticket, err = makeOffer(w.key, sdp, name, hostKey, w.state.Deadline)
 		if err != nil {
-			return err
-		}
-		if err = w.PairingCode.Seal(&ticket); err != nil {
 			return err
 		}
 		path := filepath.Join(w.dir, "session.offer")
@@ -262,7 +295,12 @@ func (w *worker) runWithLoginPrep(ctx context.Context, p workerPeer, prepare fun
 		receiptSignature = answer.Signature
 		loginKey = answer.Claims.SSHLoginKey
 		answerSDP = answer.Claims.SDP
-		if len(loginKey) > 0 {
+		if w.Builtin {
+			if len(loginKey) != ed25519.PublicKeySize {
+				return errors.New("缺少本次批准的登录公钥")
+			}
+			w.approved = loginKey
+		} else if len(loginKey) > 0 {
 			if w.login == nil {
 				return errors.New("本机没有授权此账号")
 			}
@@ -305,8 +343,10 @@ func (w *worker) runWithLoginPrep(ctx context.Context, p workerPeer, prepare fun
 		if err != nil {
 			return err
 		}
-		if err = w.PairingCode.Seal(&answer); err != nil {
-			return err
+		if offer.RequiresPairingCode() {
+			if err = w.PairingCode.Seal(&answer); err != nil {
+				return err
+			}
 		}
 		if err = grant.CheckLifetime(ctx); err != nil {
 			return err
@@ -328,22 +368,24 @@ func (w *worker) runWithLoginPrep(ctx context.Context, p workerPeer, prepare fun
 	if err := p.BindGrant(receiptSignature); err != nil {
 		return err
 	}
-	negotiating := ctx
-	if w.Role == "host" {
-		var stop context.CancelFunc
-		negotiating, stop = context.WithTimeout(ctx, time.Minute)
-		defer stop()
-	}
+	negotiating, stop := context.WithTimeout(ctx, time.Minute)
 	control, route, err := p.Channel(negotiating)
-	var waitingNote string
-	if w.Role == "host" && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		reason := fmt.Sprintf("批准后 60 秒内未建立直连。被控方（%s），控制方（%s）", transport.CountCandidates(ticket.Claims.SDP), transport.CountCandidates(answerSDP))
-		if !p.CanRoam() {
-			return errors.New(reason)
+	stop()
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		waitingNote := "生成回执 60 秒后仍未建立直连。若被控方已批准，无需重复操作。"
+		if w.Role == "host" {
+			reason := fmt.Sprintf("批准后 60 秒内未建立直连。被控方（%s），控制方（%s）", transport.CountCandidates(ticket.Claims.SDP), transport.CountCandidates(answerSDP))
+			if !p.CanRoam() {
+				return errors.New(reason)
+			}
+			waitingNote = reason + "。授权期内继续等待可达路径。"
 		}
-		waitingNote = reason + "。授权期内继续等待可达路径。"
-		w.update(func(s *State) { s.Note = waitingNote })
+		// Keep the diagnostic live without replacing an SSH login notice.
+		w.update(func(*State) {
+			w.waitingDetail = func() string { return waitingNote + p.WaitingDetail() }
+		})
 		control, route, err = p.Channel(ctx)
+		w.update(func(*State) { w.waitingDetail = nil })
 	}
 	if err != nil {
 		return fmt.Errorf("双方未建立直连 · %w", err)
@@ -353,9 +395,6 @@ func (w *worker) runWithLoginPrep(ctx context.Context, p workerPeer, prepare fun
 		return err
 	}
 	w.mu.Lock()
-	if w.state.Note == waitingNote {
-		w.state.Note = ""
-	}
 	w.peer = p
 	w.state.Phase = "ready"
 	w.state.Route = route
@@ -370,7 +409,8 @@ func (w *worker) runWithLoginPrep(ctx context.Context, p workerPeer, prepare fun
 		})
 	}()
 	err = waitForGrantEndWithNotice(ctx, p.Context(), p.Connected, remoteClosed, func() {
-		logWorkerEvent(w.state.ID, "route lost for 15s; closing stalled SSH streams")
+		detail, _, _ := strings.Cut(p.RecoveryDetail(), "\n")
+		logWorkerEvent(w.state.ID, "route lost for 15s; closing stalled SSH streams "+detail)
 		w.resetLinks(p.Context())
 	}, func(prolonged bool) {
 		w.update(func(s *State) {
@@ -505,6 +545,15 @@ func (w *worker) serveSSH(ctx context.Context, stream datachannel.ReadWriteClose
 		return
 	}
 	defer w.leave()
+	if w.Builtin {
+		if !scoped || w.server == nil {
+			return
+		}
+		if err := w.serveBuiltin(ctx, stream); err != nil && ctx.Err() == nil {
+			w.update(func(s *State) { s.Note = "内置 SSH 会话已结束，请检查本次授权和终端配置。" })
+		}
+		return
+	}
 	w.openSSH.Lock()
 	var c *localssh.Conn
 	var err error
@@ -522,6 +571,20 @@ func (w *worker) serveSSH(ctx context.Context, stream datachannel.ReadWriteClose
 	if err := bridge.Run(ctx, stream, c); err != nil && ctx.Err() == nil {
 		w.update(func(s *State) { s.Note = "SSH 终端已断开 · " + err.Error() })
 	}
+}
+
+func (w *worker) serveBuiltin(ctx context.Context, stream bridge.Channel) error {
+	end, conn := bridge.Pipe()
+	link, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- bridge.Run(link, stream, end) }()
+	err := w.server.Serve(link, conn, w.approved)
+	// Drain the final SSH records and the bridge FIN/ACK before resetting SCTP.
+	timer := time.AfterFunc(bridge.ProxyDrainTimeout, cancel)
+	defer timer.Stop()
+	<-done
+	return err
 }
 
 // acceptRequest owns the grant state transition and captures the link inputs

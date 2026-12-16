@@ -3,13 +3,23 @@ package grant
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestClonedProfilesRequireOneOfferCodeAndExactSignedEndpoints(t *testing.T) {
+func NewPairingCode() (PairingCode, error) {
+	var secret [16]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return "", err
+	}
+	return ParsePairingCode(hex.EncodeToString(secret[:]))
+}
+
+func TestLegacyClonedProfilesRequireOneOfferCodeAndExactSignedEndpoints(t *testing.T) {
 	pub, imageKey, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -25,6 +35,11 @@ func TestClonedProfilesRequireOneOfferCodeAndExactSignedEndpoints(t *testing.T) 
 		t.Fatal("expected independent grant codes", err)
 	}
 	offer, err := NewOffer(imageKey, id, "host description", now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer.Claims.Version = legacyCodeVersion
+	offer, err = signPinned(imageKey, offer.Claims)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +97,11 @@ func TestClonedProfilesRequireOneOfferCodeAndExactSignedEndpoints(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	next.Claims.Version = legacyCodeVersion
+	next, err = signPinned(imageKey, next.Claims)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if answer.VerifyAnswer(next, now) == nil || bytes.Equal(next.Claims.Issuer, offer.Claims.Issuer) {
 		t.Fatal("new grant accepted a previous receipt or reused its signing key")
 	}
@@ -103,5 +123,55 @@ func TestClonedProfilesRequireOneOfferCodeAndExactSignedEndpoints(t *testing.T) 
 	legacy.Signature = ed25519.Sign(imageKey, append([]byte("PeerTTY signed session v3\x00"), oldBody...))
 	if legacy.VerifyOpenOffer(now) == nil || code.VerifyProof(legacy) == nil {
 		t.Fatal("old version admitted")
+	}
+}
+
+func TestSignedInvitationWithoutSeparateCode(t *testing.T) {
+	_, host, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, control, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	offer, err := NewLoginOffer(host, "host endpoint", "operator", nil, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := NewLoginAnswer(control, offer, "control endpoint", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ticket := range []Ticket{offer, answer} {
+		raw, err := json.Marshal(ticket)
+		if err != nil || ticket.Claims.Version != 5 || ticket.RequiresPairingCode() || bytes.Contains(raw, []byte("pairing_proof")) {
+			t.Fatal("unexpected code or version in new exchange", err)
+		}
+	}
+	if err := offer.VerifyOpenOffer(now); err != nil {
+		t.Fatal(err)
+	}
+	if err := PairingCode("").VerifyAnswer(offer, answer, now); err != nil {
+		t.Fatal(err)
+	}
+	changed := offer
+	changed.Claims.Version = legacyCodeVersion
+	if changed.VerifyOpenOffer(now) == nil {
+		t.Fatal("changing the signed version bypassed authentication")
+	}
+	changed = offer
+	changed.Claims.SDP = "other host endpoint"
+	changed, err = sign(host, changed.Claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.VerifyAnswer(changed, now) == nil {
+		t.Fatal("a receipt for another signed endpoint with the same session ID was accepted")
+	}
+	answer.PairingProof = []byte("legacy proof")
+	if answer.VerifyAnswer(offer, now) == nil {
+		t.Fatal("mixed-version receipt passed")
 	}
 }

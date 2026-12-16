@@ -67,9 +67,9 @@ func TestHostWorkerOnlyNegotiatesAfterApprovalAndKeepsRecoverableGrant(t *testin
 				}
 			}
 			w := &worker{
-				Options: Options{PairingCode: fixtureCode, Role: "host", Port: 2222, Key: filepath.Join(dir, "device.key")},
+				Options: Options{Role: "host", Port: 2222, Key: filepath.Join(dir, "device.key")},
 				dir:     dir, key: host, approval: make(chan grant.Ticket, 1),
-				state: State{PairingCode: fixtureCode, ID: "fixture", Role: "host", Phase: "gathering", Deadline: time.Now().Add(time.Minute)},
+				state: State{ID: "fixture", Role: "host", Phase: "gathering", Deadline: time.Now().Add(time.Minute)},
 			}
 			p := &hostFixturePeer{controllerFixturePeer: controllerFixturePeer{ctx: ctx, up: true}, roam: tc.roam}
 			if tc.fail == "offer" {
@@ -96,8 +96,12 @@ func TestHostWorkerOnlyNegotiatesAfterApprovalAndKeepsRecoverableGrant(t *testin
 					if tc.timeout {
 						return nil, "", context.DeadlineExceeded
 					}
-				} else if negotiation != ctx || !strings.Contains(w.snapshot().Note, "授权期内继续等待") {
-					return nil, "", errors.New("recovery did not preserve grant lifetime or notice")
+				} else {
+					st := w.snapshot()
+					if negotiation != ctx || !strings.Contains(st.Note, "授权期内继续等待") ||
+						!strings.Contains(st.Note, "fixture network detail") || strings.Contains(st.Note, "生成回执") {
+						return nil, "", errors.New("recovery did not preserve grant lifetime or host diagnosis")
+					}
 				}
 				if tc.fail == "route" {
 					return nil, "", refused
@@ -130,9 +134,6 @@ func TestHostWorkerOnlyNegotiatesAfterApprovalAndKeepsRecoverableGrant(t *testin
 					}
 					answer, err := grant.NewLoginAnswer(control, offer, "approved fixture answer", nil)
 					if err != nil {
-						t.Fatal(err)
-					}
-					if err := fixtureCode.Seal(&answer); err != nil {
 						t.Fatal(err)
 					}
 					signed = answer.Signature

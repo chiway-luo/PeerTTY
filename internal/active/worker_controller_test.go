@@ -24,9 +24,12 @@ type controllerFixturePeer struct {
 	channel    func(context.Context) (datachannel.ReadWriteCloserDeadliner, string, error)
 	closed     bool
 	up, moved  bool
+	recovery   string
 }
 
 func (p *controllerFixturePeer) Context() context.Context { return p.ctx }
+func (p *controllerFixturePeer) WaitingDetail() string    { return "fixture network detail" }
+func (p *controllerFixturePeer) RecoveryDetail() string   { return p.recovery }
 func (p *controllerFixturePeer) Answer(ctx context.Context, offer string) (string, error) {
 	return p.answer(ctx, offer)
 }
@@ -44,6 +47,18 @@ func (p *controllerFixturePeer) Route() string {
 func (p *controllerFixturePeer) Close() error {
 	p.closed = true
 	return nil
+}
+
+func TestRecoveryDetailIsLimitedToDisconnectedSnapshots(t *testing.T) {
+	p := &controllerFixturePeer{recovery: "UDP recovery observation"}
+	w := &worker{peer: p, state: State{Phase: "ready", Note: prolongedOutageText, Route: "original"}}
+	if s := w.snapshot(); s.Phase != "disconnected" || s.Route != "" || s.Note != p.recovery+"\n"+prolongedOutageText {
+		t.Fatalf("missing recovery details or outage note: %+v", s)
+	}
+	p.up = true
+	if s := w.snapshot(); s.Phase != "ready" || s.Note != prolongedOutageText || s.Route != "original" {
+		t.Fatalf("recovery mutated the stored state: %+v", s)
+	}
 }
 
 type controllerFixtureChannel struct {
@@ -85,6 +100,7 @@ func TestControllerWorkerStartupAndClosure(t *testing.T) {
 		{name: "publish failure", fail: "write", calls: "a", phase: "gathering", want: os.ErrExist},
 		{name: "binding failure", fail: "bind", calls: "ab", phase: "waiting", want: fixtureErr},
 		{name: "route missing", fail: "channel", calls: "abc", phase: "waiting", want: fixtureErr},
+		{name: "slow route keeps the original grant", fail: "slow", calls: "abcc", phase: "ready", want: io.EOF},
 		{name: "ready then stream closes", user: "approved", scoped: true, calls: "abc", phase: "ready", want: io.EOF},
 		{name: "trust history storage unavailable", badStore: true, calls: "abc", phase: "ready", want: io.EOF},
 	} {
@@ -140,15 +156,27 @@ func TestControllerWorkerStartupAndClosure(t *testing.T) {
 				}
 				return nil
 			}
-			p.channel = func(context.Context) (datachannel.ReadWriteCloserDeadliner, string, error) {
+			w := worker{Options: Options{Role: "control", Key: identity, User: tc.user, Offer: offer, Scoped: tc.scoped}, key: control, dir: dir,
+				state: State{ID: "fixture", Role: "control", Phase: "gathering", Deadline: offer.Deadline()}}
+			p.channel = func(negotiation context.Context) (datachannel.ReadWriteCloserDeadliner, string, error) {
 				calls.WriteByte('c')
+				if tc.fail == "slow" {
+					if calls.String() == "abc" {
+						if negotiation == ctx {
+							t.Fatal("missing controller diagnostic deadline")
+						}
+						return nil, "", context.DeadlineExceeded
+					}
+					st := w.snapshot()
+					if negotiation != ctx || st.Phase != "waiting" || !strings.Contains(st.Note, "生成回执") || !strings.Contains(st.Note, "fixture network detail") || strings.Contains(st.Note, "批准后") || w.peer != nil {
+						t.Fatal("controller assumed approval or lost its pending diagnosis", st.Note)
+					}
+				}
 				if tc.fail == "channel" {
 					return nil, "", fixtureErr
 				}
 				return channel, "fixture direct route", nil
 			}
-			w := worker{Options: Options{PairingCode: fixtureCode, Role: "control", Key: identity, User: tc.user, Offer: offer, Scoped: tc.scoped}, key: control, dir: dir,
-				state: State{ID: "fixture", Role: "control", Phase: "gathering", Deadline: offer.Deadline()}}
 			err := w.runWithPeer(ctx, p)
 			if tc.fail == "pin" {
 				var pathErr *os.PathError
@@ -178,6 +206,9 @@ func TestControllerWorkerStartupAndClosure(t *testing.T) {
 				t.Fatalf("state = %+v", st)
 			}
 			if tc.phase == "ready" {
+				if st.Note != "" || w.waitingDetail != nil {
+					t.Fatal("controller kept a stale diagnostic after connecting")
+				}
 				if st.Exchange != path || st.Route != "fixture direct route" || (st.KnownHosts != "") != tc.scoped {
 					t.Fatalf("missing linked state: %+v", st)
 				}
@@ -285,7 +316,7 @@ func TestControllerGrantClosureAfterConnection(t *testing.T) {
 				offeredStream.cancelOnRead = cancel
 			}
 			dir := t.TempDir()
-			w := worker{Options: Options{PairingCode: fixtureCode, Role: "control", Key: filepath.Join(dir, "identity"), Offer: offer}, key: control, dir: dir,
+			w := worker{Options: Options{Role: "control", Key: filepath.Join(dir, "identity"), Offer: offer}, key: control, dir: dir,
 				state: State{ID: "closure", Role: "control", Phase: "gathering", Deadline: offer.Deadline()}}
 			peer := &controllerFixturePeer{
 				ctx:    peerCtx,

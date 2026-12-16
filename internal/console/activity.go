@@ -21,6 +21,9 @@ func waitLabel(s active.State) string {
 		if s.Role == "host" {
 			return "等待控制端回执"
 		}
+		if s.Note != "" && !s.OneShot {
+			return "等待直连 · 按 d 查看网络诊断"
+		}
 		return waitForApprovalAndRoute
 	case "connecting":
 		return "正在建立直连"

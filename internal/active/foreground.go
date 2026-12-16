@@ -46,7 +46,7 @@ func (f *Foreground) Publish(ctx context.Context, cancel context.CancelFunc) err
 		return err
 	}
 	f.owner.update(func(s *State) { s.Deadline = deadline })
-	closeEndpoint, err := serveControl(ctx, f.profile, func(c *tls.Conn) { f.owner.handle(ctx, c, cancel) })
+	closeEndpoint, err := serveControl(ctx, f.profile, false, func(c *tls.Conn) { f.owner.handle(ctx, c, cancel) })
 	if err != nil {
 		return err
 	}

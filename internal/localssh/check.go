@@ -18,6 +18,8 @@ import (
 // Check describes the current machine. A proposed action only runs when the
 // local user selects it in the terminal.
 type Check struct {
+	Builtin         bool // no system listener or port to probe
+	Elevated        bool // Windows built-in host using its existing administrator token
 	Ready           bool
 	Closed          bool // loopback refused the connection during this check
 	ScopedOnly      bool // only the per-grant SSH configuration passed

@@ -117,5 +117,9 @@ func (t *Console) showReceiptDetails(st active.State, answer grant.Ticket) {
 	if st.Route != "" {
 		t.line("直连路径 ", st.Route)
 	}
+	if st.Phase == "waiting" && st.Note != "" {
+		t.line(st.Note)
+	}
 	fmt.Fprint(t.out, v.actionKeys("c 复制回执", "v 显示全文"))
+	fmt.Fprint(t.pageOut(), v.composer("回车返回回执页", v.actionKey(receiptBack(st))))
 }

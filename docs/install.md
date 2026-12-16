@@ -1,10 +1,10 @@
 # 安装 PeerTTY
 
-在开发机和待调试的设备上分别安装 PeerTTY。要让 Agent 执行远端命令，先用运行 Agent 的开发机账号完成配对。[首次配对](usage.md#打开一次远程终端) · [Agent 远程调试](usage.md#用-agent-远程调试)
+在开发机和被控设备上各准备一份对应系统和架构的 PeerTTY 0.7.11。可以直接运行单文件程序，默认内置 SSH 和 SFTP。0.7.0 之前的版本使用系统 OpenSSH，安装后请运行 `peertty --version` 确认版本。要让 Agent 执行远端命令，先用运行 Agent 的开发机账号完成配对。[首次配对](usage.md#打开一次远程终端) · [Agent 远程调试](usage.md#用-agent-远程调试)
 
 ## 从源码安装
 
-准备 Go 1.25 或更新版本，在 macOS、Linux 或 Windows PowerShell 中克隆项目并安装。
+准备 Go 1.26 或更新版本，在 macOS、Linux 或 Windows PowerShell 中克隆项目并安装。
 
 ```sh
 git clone https://github.com/chiway-luo/PeerTTY.git
@@ -17,6 +17,8 @@ peertty
 若系统找不到命令，将 `go env GOBIN` 指向的目录加入用户的 `PATH`。该值为空时，命令位于 `go env GOPATH` 输出目录下的 `bin` 子目录。项目根目录也可直接运行 `go run ./cmd/peertty`。启动后选 `1` 控制设备，选 `2` 允许被控制。[首次配对](usage.md#打开一次远程终端)
 
 ## 获取安装包
+
+[Code signing policy](code-signing.md) · [隐私政策](privacy.md)
 
 Debian / Ubuntu 可直接添加签名 APT 软件源。手动安装时，从 Release 下载对应平台和架构的安装包及同版 `SHA256SUMS`。macOS 可用 `shasum -a 256 文件名`、Linux 可用 `sha256sum 文件名`、Windows PowerShell 可用 `Get-FileHash -Algorithm SHA256 文件名`，将结果与清单中同名文件的摘要核对。[最新版安装包](https://github.com/chiway-luo/PeerTTY/releases/latest) · [安装与升级入口](https://chiway-luo.github.io/PeerTTY/)
 
@@ -39,6 +41,8 @@ python3 packaging/build.py
 ```
 
 `VERSION` 决定安装包的版本。单文件程序写入 `dist/`，安装包与 `SHA256SUMS` 写入 `dist/installers/<版本>/`。可加 `--target macos`、`--target windows` 或 `--target linux` 只打一个平台。在安装包目录运行 `shasum -a 256 -c SHA256SUMS` 校验文件。[打包脚本](../packaging/build.py)
+
+构建 Windows 安装包时，脚本用 [go-winres v0.3.3](https://pkg.go.dev/github.com/tc-hib/go-winres@v0.3.3) 把产品名和版本写入 EXE。首次构建需能下载该工具及其依赖。普通 `go install` 不执行这一步。
 
 ## 为 Release 草稿签署 RPM
 

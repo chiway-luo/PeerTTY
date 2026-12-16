@@ -20,6 +20,7 @@ def run(*args, cwd=None, env=None):
 
 
 def binaries(work, system, version):
+    work = work.resolve()
     result = {}
     for arch in ARCHES:
         suffix = ".exe" if system == "windows" else ""
@@ -28,6 +29,11 @@ def binaries(work, system, version):
         run("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
             "-ldflags", f"-s -w -X main.version={version}", "-o", binary, "./cmd/peertty",
             cwd=ROOT, env=env)
+        if system == "windows":
+            # Set version resources before the executable is packaged or signed.
+            run("go", "run", "github.com/tc-hib/go-winres@v0.3.3", "patch", "--no-backup",
+                "--in", PACKAGING / "windows-version.json", "--product-version", version,
+                "--file-version", version, binary, cwd=ROOT)
         result[arch] = binary
     return result
 

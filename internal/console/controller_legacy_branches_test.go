@@ -28,9 +28,6 @@ func TestLegacyControllerReturnsSSHResultAndCleansTemporaryHandoff(t *testing.T)
 		t.Fatal(err)
 	}
 	invite := filepath.Join(t.TempDir(), "invite.json")
-	if err := fixtureCode.Seal(&invitation); err != nil {
-		t.Fatal(err)
-	}
 	if err := invitation.WriteNew(invite); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +43,7 @@ func TestLegacyControllerReturnsSSHResultAndCleansTemporaryHandoff(t *testing.T)
 			dir := t.TempDir()
 			t.Setenv("TMPDIR", dir)
 			isolatedSSHClient(t, tc.command)
-			in, out := sshMenuInput(t, string(fixtureCode)+"\n\n\n")
+			in, out := sshMenuInput(t, "\n\n")
 			ui := Console{Settings: Settings{KeyPath: filepath.Join(dir, "device.key"), STUN: "none"},
 				in: in, out: out, interactive: tc.interactive}
 			err := ui.controlWith(t.Context(), invite, controllerServices{

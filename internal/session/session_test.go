@@ -85,7 +85,6 @@ func startPair(t *testing.T, ttl time.Duration, pinned bool) active {
 	}
 	t.Cleanup(func() { l.Close() })
 	hostOptions.OfferPath, hostOptions.Status = offer, io.Discard
-	var code grant.PairingCode
 	offerReady, approve := make(chan struct{}), make(chan struct{})
 	written := &notifier{wrote: make(chan struct{})}
 	hostDone, clientDone := make(chan error, 1), make(chan error, 1)
@@ -93,8 +92,7 @@ func startPair(t *testing.T, ttl time.Duration, pinned bool) active {
 		hostDone <- Host(ctx, HostOptions{
 			Options: hostOptions,
 			TTL:     ttl, SSHPort: l.Addr().(*net.TCPAddr).Port,
-			Approval: func(ctx context.Context, issued grant.PairingCode) (string, error) {
-				code = issued
+			Approval: func(ctx context.Context) (string, error) {
 				close(offerReady)
 				select {
 				case <-approve:
@@ -110,7 +108,7 @@ func startPair(t *testing.T, ttl time.Duration, pinned bool) active {
 	clientCtx, stopClient := context.WithCancel(ctx)
 	t.Cleanup(stopClient)
 	go func() {
-		controllerOptions.PairingCode, controllerOptions.OfferPath, controllerOptions.Status = code, offer, written
+		controllerOptions.OfferPath, controllerOptions.Status = offer, written
 		clientDone <- Connect(clientCtx, controllerOptions, answer, endpoint)
 	}()
 	await(t, written.wrote)
@@ -199,5 +197,3 @@ func TestActiveGrantExpires(t *testing.T) {
 		t.Fatalf("missing deadline, host=%v client=%v", host, client)
 	}
 }
-
-const fixtureCode grant.PairingCode = "00000000-11111111-22222222-33333333"

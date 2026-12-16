@@ -1,0 +1,458 @@
+{
+  "test": "Reverse default PeerTTY SSH with two VPNs and no shared-LAN path",
+  "date": "2026-12-07",
+  "timezone": "Asia/Singapore",
+  "build": "0.6.5+multinic.preview.2",
+  "artifacts": {
+    "darwin_sha256": "a04db91b67aa9331e55e6dc0bee5ed92aee9c1575d642e38717dadd6d08af4eb",
+    "linux_sha256": "81c70bdc87c5369c3858c91d6008407600535f49713f383cf135926b25e2fe3b"
+  },
+  "topology": {
+    "target": "Native macOS ARM64 behind its existing VPN; system default utun7; Wi-Fi en0",
+    "controller": "Lima Ubuntu 22.04 ARM64 engineer; eth0 and temporary Linux WireGuard wgpt0; the PeerTTY test UID defaults to wgpt0, explicit eth0 source uses eth0",
+    "vpn_gateway": "Second local Lima guest with isolated WireGuard and NAT. Only routes VPN traffic; does not act as a PeerTTY relay. Both guests and the Mac share this Mac uplink.",
+    "off_lan": "Temporary VM filter blocks private, link-local, Mac tunnel/host and virtual LAN addresses for the test process. Private inbound to signalled candidate ports blocked. A marked and port-specific exception permits only the encrypted WireGuard carrier. Localhost, resolver DNS and gateway health check remain usable. A test packet to the Mac LAN candidate checked the isolation counter.",
+    "signalling": "Original signed offers and answers exchanged via Lima management. Native SSH uses PeerTTY as ProxyCommand.",
+    "configuration": "Both apps use auto. No public IP, STUN override, relay or edited SDP. Mac target explicitly sets a temporary localhost-only sshd port. Host and client identities, state, approval and strict OpenSSH host keys are isolated for each run.",
+    "success": "Native SSH on VM verifies Mac host key, Darwin and hostname, and SHA256 computed by Mac over 4111 bytes of binary challenge."
+  },
+  "measured_runs": [
+    {
+      "round": 1,
+      "start": "2026-12-07T01:24:11+08:00",
+      "mac_ipv4_default": "utun7",
+      "guest_has_public_IPv6": false,
+      "authenticated_WireGuard_echo_replies": 3,
+      "HTTPS_egress": {
+        "peertty_default": {
+          "exit": 0,
+          "status": "200",
+          "local_interface": "wgpt0",
+          "tcp_handshake_s": 0.000782,
+          "tls_handshake_s": 1.08622,
+          "total_s": 1.541744,
+          "error_class": null
+        },
+        "physical_source": {
+          "exit": 0,
+          "status": "200",
+          "local_interface": "eth0",
+          "tcp_handshake_s": 0.000558,
+          "tls_handshake_s": 1.051264,
+          "total_s": 1.626146,
+          "error_class": null
+        },
+        "tunnel_source": {
+          "exit": 0,
+          "status": "200",
+          "local_interface": "wgpt0",
+          "tcp_handshake_s": 0.001966,
+          "tls_handshake_s": 1.07895,
+          "total_s": 1.628432,
+          "error_class": null
+        }
+      },
+      "VPN_gateway_HTTPS_packets_out_and_in": [
+        27,
+        28
+      ],
+      "default_doctor": {
+        "mac": {
+          "exit": 0,
+          "settings_source": "默认设置",
+          "candidates": "UDP 接口 IPv4 2、IPv6 5，TCP 监听候选 7，UDP 映射候选 10",
+          "mapped_on": "en0（IPv4 2、IPv6 8）"
+        },
+        "vm": {
+          "exit": 1,
+          "settings_source": "默认设置",
+          "candidates": "UDP 接口 IPv4 2、IPv6 0，TCP 监听候选 2，UDP 映射候选 0"
+        }
+      },
+      "vm_default_STUN_DNS_ipv4": {
+        "stun.cloudflare.com": "benchmark/synthetic range",
+        "stun.l.google.com": "benchmark/synthetic range"
+      },
+      "vm_interface_STUN_DNS_ipv4": {
+        "default/stun.cloudflare.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "default/stun.l.google.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "eth0/stun.cloudflare.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "eth0/stun.l.google.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "wgpt0/stun.cloudflare.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "stun.cloudflare.com: resolve call failed: No appropriate name servers or networks for name found",
+          "response_bytes": 0
+        },
+        "wgpt0/stun.l.google.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "stun.l.google.com: resolve call failed: No appropriate name servers or networks for name found",
+          "response_bytes": 0
+        }
+      },
+      "isolated": {
+        "private_paths_blocked": true,
+        "signed_answer_delivered_and_approved": true,
+        "ssh_verified": false,
+        "mac_remote_command_started": false,
+        "seconds_from_approval_to_result": 60.011,
+        "mac_route": null,
+        "vm_route": null,
+        "expected_negative_diagnostics": [
+          "host 60 s ICE direct-path timeout"
+        ],
+        "direct_private_packet_matched_test_rule": true,
+        "vpn_after": {
+          "recent_authenticated_handshake": true,
+          "rx_bytes": 11436,
+          "tx_bytes": 20644
+        },
+        "mac_signed_udp_candidate_counts": {
+          "en0/IPv6/udp/host": 4,
+          "utun7/IPv6/udp/host": 1,
+          "en0/IPv6/udp/srflx": 8,
+          "en0/IPv4/udp/host": 1,
+          "utun7/IPv4/udp/host": 1,
+          "en0/IPv4/udp/srflx": 2
+        },
+        "vm_signed_udp_candidate_counts": {
+          "eth0/IPv4/udp/host": 1,
+          "wgpt0/IPv4/udp/host": 1
+        },
+        "mac_advertised_public_IPv4": true,
+        "vm_lifetime_counters_at_pairing": {
+          "private_out": {
+            "packets": 162,
+            "bytes": 20490
+          },
+          "private_in": {
+            "packets": 0,
+            "bytes": 0
+          },
+          "public_phy_tx": {
+            "packets": 66,
+            "bytes": 9240
+          },
+          "public_tun_tx": {
+            "packets": 66,
+            "bytes": 9240
+          },
+          "public_phy_rx": {
+            "packets": 0,
+            "bytes": 0
+          },
+          "public_tun_rx": {
+            "packets": 0,
+            "bytes": 0
+          }
+        },
+        "counter_definition": "Counters start before the controller opens the signed offer. public_* matches Mac-advertised public IPv4 on the VM egress or on inbound packets to recorded candidate ports. Counts are network packets, not confirmed ICE responses."
+      },
+      "cleanup": {
+        "temporary_guest_routes_filters_networks_removed": true,
+        "original_lab_profile": [
+          "extreme",
+          "nat"
+        ],
+        "mac_default_after": "utun7"
+      },
+      "lan_allowed_control": {
+        "private_paths_blocked": false,
+        "signed_answer_delivered_and_approved": true,
+        "ssh_verified": true,
+        "mac_remote_command_started": true,
+        "seconds_from_approval_to_result": 1.536,
+        "mac_route": "udp host/prflx · utun7",
+        "vm_route": "udp host/host · eth0",
+        "expected_negative_diagnostics": [],
+        "direct_private_packet_matched_test_rule": true,
+        "vpn_after": {
+          "recent_authenticated_handshake": true,
+          "rx_bytes": 27372,
+          "tx_bytes": 60980
+        },
+        "verified_input_bytes": 4111,
+        "vm_packets_during_challenge": {
+          "phy_tx": {
+            "packets": 14,
+            "bytes": 5606
+          },
+          "tun_tx": {
+            "packets": 2,
+            "bytes": 80
+          },
+          "phy_rx": {
+            "packets": 11,
+            "bytes": 1253
+          },
+          "tun_rx": {
+            "packets": 0,
+            "bytes": 0
+          }
+        }
+      }
+    },
+    {
+      "round": 2,
+      "start": "2026-12-07T01:26:15+08:00",
+      "mac_ipv4_default": "utun7",
+      "guest_has_public_IPv6": false,
+      "authenticated_WireGuard_echo_replies": 3,
+      "HTTPS_egress": {
+        "peertty_default": {
+          "exit": 0,
+          "status": "200",
+          "local_interface": "wgpt0",
+          "tcp_handshake_s": 0.000801,
+          "tls_handshake_s": 1.042379,
+          "total_s": 1.552909,
+          "error_class": null
+        },
+        "physical_source": {
+          "exit": 0,
+          "status": "200",
+          "local_interface": "eth0",
+          "tcp_handshake_s": 0.003821,
+          "tls_handshake_s": 1.028288,
+          "total_s": 1.557,
+          "error_class": null
+        },
+        "tunnel_source": {
+          "exit": 0,
+          "status": "200",
+          "local_interface": "wgpt0",
+          "tcp_handshake_s": 0.01219,
+          "tls_handshake_s": 1.448401,
+          "total_s": 1.987707,
+          "error_class": null
+        }
+      },
+      "VPN_gateway_HTTPS_packets_out_and_in": [
+        27,
+        28
+      ],
+      "default_doctor": {
+        "mac": {
+          "exit": 0,
+          "settings_source": "默认设置",
+          "candidates": "UDP 接口 IPv4 2、IPv6 5，TCP 监听候选 7，UDP 映射候选 10",
+          "mapped_on": "en0（IPv4 2、IPv6 8）"
+        },
+        "vm": {
+          "exit": 1,
+          "settings_source": "默认设置",
+          "candidates": "UDP 接口 IPv4 2、IPv6 0，TCP 监听候选 2，UDP 映射候选 0"
+        }
+      },
+      "vm_default_STUN_DNS_ipv4": {
+        "stun.cloudflare.com": "benchmark/synthetic range",
+        "stun.l.google.com": "benchmark/synthetic range"
+      },
+      "vm_interface_STUN_DNS_ipv4": {
+        "default/stun.cloudflare.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "default/stun.l.google.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "eth0/stun.cloudflare.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "eth0/stun.l.google.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "Cannot dump RR: Invalid argument",
+          "response_bytes": 0
+        },
+        "wgpt0/stun.cloudflare.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "stun.cloudflare.com: resolve call failed: No appropriate name servers or networks for name found",
+          "response_bytes": 0
+        },
+        "wgpt0/stun.l.google.com": {
+          "result": "unavailable",
+          "exit": 1,
+          "diagnostic": "stun.l.google.com: resolve call failed: No appropriate name servers or networks for name found",
+          "response_bytes": 0
+        }
+      },
+      "isolated": {
+        "private_paths_blocked": true,
+        "signed_answer_delivered_and_approved": true,
+        "ssh_verified": false,
+        "mac_remote_command_started": false,
+        "seconds_from_approval_to_result": 60.015,
+        "mac_route": null,
+        "vm_route": null,
+        "expected_negative_diagnostics": [
+          "host 60 s ICE direct-path timeout"
+        ],
+        "direct_private_packet_matched_test_rule": true,
+        "vpn_after": {
+          "recent_authenticated_handshake": true,
+          "rx_bytes": 28052,
+          "tx_bytes": 26932
+        },
+        "mac_signed_udp_candidate_counts": {
+          "en0/IPv6/udp/host": 4,
+          "utun7/IPv6/udp/host": 1,
+          "en0/IPv6/udp/srflx": 8,
+          "en0/IPv4/udp/host": 1,
+          "utun7/IPv4/udp/host": 1,
+          "en0/IPv4/udp/srflx": 2
+        },
+        "vm_signed_udp_candidate_counts": {
+          "eth0/IPv4/udp/host": 1,
+          "wgpt0/IPv4/udp/host": 1
+        },
+        "mac_advertised_public_IPv4": true,
+        "vm_lifetime_counters_at_pairing": {
+          "private_out": {
+            "packets": 162,
+            "bytes": 20490
+          },
+          "private_in": {
+            "packets": 0,
+            "bytes": 0
+          },
+          "public_phy_tx": {
+            "packets": 66,
+            "bytes": 9240
+          },
+          "public_tun_tx": {
+            "packets": 66,
+            "bytes": 9240
+          },
+          "public_phy_rx": {
+            "packets": 0,
+            "bytes": 0
+          },
+          "public_tun_rx": {
+            "packets": 0,
+            "bytes": 0
+          }
+        },
+        "counter_definition": "Counters start before the controller opens the signed offer. public_* matches Mac-advertised public IPv4 on the VM egress or on inbound packets to recorded candidate ports. Counts are network packets, not confirmed ICE responses."
+      },
+      "cleanup": {
+        "temporary_guest_routes_filters_networks_removed": true,
+        "original_lab_profile": [
+          "extreme",
+          "nat"
+        ],
+        "mac_default_after": "utun7"
+      },
+      "lan_allowed_control": {
+        "private_paths_blocked": false,
+        "signed_answer_delivered_and_approved": true,
+        "ssh_verified": true,
+        "mac_remote_command_started": true,
+        "seconds_from_approval_to_result": 1.559,
+        "mac_route": "udp host/prflx · utun7",
+        "vm_route": "udp host/host · eth0",
+        "expected_negative_diagnostics": [],
+        "direct_private_packet_matched_test_rule": true,
+        "vpn_after": {
+          "recent_authenticated_handshake": true,
+          "rx_bytes": 44720,
+          "tx_bytes": 67448
+        },
+        "verified_input_bytes": 4111,
+        "vm_packets_during_challenge": {
+          "phy_tx": {
+            "packets": 17,
+            "bytes": 5803
+          },
+          "tun_tx": {
+            "packets": 3,
+            "bytes": 120
+          },
+          "phy_rx": {
+            "packets": 11,
+            "bytes": 1245
+          },
+          "tun_rx": {
+            "packets": 0,
+            "bytes": 0
+          }
+        }
+      },
+      "separate_probe_without_changing_PeerTTY": {
+        "independent_DNS_returned_public_A": {
+          "stun.cloudflare.com": true,
+          "stun.l.google.com": true
+        },
+        "independent_STUN_binding_control": {
+          "stun.cloudflare.com/eth0": "no verified response",
+          "stun.cloudflare.com/wgpt0": "no verified response",
+          "stun.l.google.com/eth0": "no verified response",
+          "stun.l.google.com/wgpt0": "no verified response"
+        }
+      },
+      "TLS_public_IP_equality_without_recording_IPs": {
+        "verified_local_interfaces": {
+          "Mac_default": "utun7",
+          "Mac_VPN": "utun7",
+          "Mac_WiFi": null,
+          "VM_default": "wgpt0",
+          "VM_physical": "eth0"
+        },
+        "same_observed_public_IPv4": {
+          "VM_default and Mac_default": true,
+          "VM_default and Mac_WiFi": null,
+          "VM_default and VM_physical": true,
+          "Mac_WiFi and Mac_VPN": null
+        }
+      }
+    }
+  ],
+  "earlier_incomplete_fixture": "An initial setup blocked the private WireGuard endpoint for packets associated with the test UID. Its SSH and failure timings were excluded. Both reported runs first verified public HTTPS through wgpt0 and eth0 as that UID.",
+  "independent_final_cleanup": {
+    "mac_default_after": "utun7",
+    "mac_en0_is_WiFi": true,
+    "mac_test_sshd_running": false,
+    "mac_temporary_ssh_directories": 0,
+    "temporary_vm_directories_remaining": {
+      "engineer": 0,
+      "device": 0
+    },
+    "temporary_controller_network_and_UID_rules_absent": true,
+    "temporary_gateway_netns_absent": true,
+    "original_lab_profile": [
+      "extreme",
+      "nat"
+    ],
+    "installed_Mac_version": "PeerTTY 0.6.5"
+  }
+}

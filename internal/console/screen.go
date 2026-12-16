@@ -15,9 +15,12 @@ import (
 )
 
 const (
-	enterScreen = "\x1b[?1049h"
-	leaveScreen = "\x1b[?1049l"
-	erasePage   = "\x1b[H\x1b[2J"
+	// A remote TUI may enable focus reports and disconnect before it can
+	// reset them. The local line discipline would echo them as ^[[I / ^[[O.
+	disableFocus = "\x1b[?1004l"
+	enterScreen  = "\x1b[?1049h" + disableFocus
+	leaveScreen  = "\x1b[?1049l"
+	erasePage    = "\x1b[H\x1b[2J"
 )
 
 func (t *Console) openScreen() func() {
@@ -82,7 +85,7 @@ func (t *Console) line(parts ...any) {
 	fmt.Fprintln(out, parts...)
 }
 
-// Give OpenSSH the regular terminal so remote full-screen programs can switch
+// Give the SSH client the regular terminal so remote full-screen programs can switch
 // buffers themselves. Re-enter the menu even when the child exits with an error.
 func (t *Console) nativeSSH(run func() error) error {
 	if t.fullScreen {
@@ -108,7 +111,11 @@ func (t *Console) drawMenu(v terminalView, page menuPage, s active.State, err er
 	t.clearPage()
 	switch page {
 	case homePage:
-		fmt.Fprint(t.out, v.home(t.Version, t.SSHPort, s, err))
+		port := t.SSHPort
+		if t.builtinHost() && s.ID == "" || s.Builtin {
+			port = 0
+		}
+		fmt.Fprint(t.out, v.home(t.Version, port, s, err))
 	case statusPage:
 		fmt.Fprint(t.pageOut(), v.status(s, err))
 	case helpPage:

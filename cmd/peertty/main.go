@@ -19,6 +19,7 @@ import (
 	"peertty"
 	"peertty/internal/active"
 	"peertty/internal/bridge"
+	"peertty/internal/builtinssh"
 	"peertty/internal/console"
 	"peertty/internal/grant"
 	"peertty/internal/localssh"
@@ -29,7 +30,7 @@ import (
 var version = "dev"
 
 const usage = `PeerTTY — peer-to-peer direct SSH for Windows, macOS and Linux
-  peertty             打开终端菜单，选择控制设备或允许被控制
+  peertty             打开终端菜单，选择控制设备或允许被控制，默认内置 SSH 和 SFTP
   peertty --version   显示程序版本
   peertty --licenses  离线查看项目许可证和第三方许可声明
   peertty link        [-t] [-- 远端命令及参数] 打开已授权设备的 SSH 终端，-t 为命令分配交互终端
@@ -38,11 +39,11 @@ const usage = `PeerTTY — peer-to-peer direct SSH for Windows, macOS and Linux
   peertty status      显示当前授权、剩余时间和终端数
   peertty revoke      结束本机当前授权及其所有 SSH 终端
   peertty doctor      [-state-dir DIR | -key DEVICE.key] [-stun auto|none|URL,URL] [-require-mapping]
-  peertty menu        [-state-dir DIR | -key DEVICE.key] [-stun stun:host:3478] [-ttl 1h] [-ssh-port 22] [-ssh-config FILE]
+  peertty menu        [-state-dir DIR | -key DEVICE.key] [-stun stun:host:3478] [-ttl 1h] [-ssh-mode builtin|system] [-ssh-port 22] [-ssh-config FILE]
   peertty keygen      -out DEVICE.key
   peertty fingerprint -key DEVICE.key
   peertty host        -offer SESSION.offer [-key HOST.key -peer OPERATOR_FINGERPRINT] [-ttl 10m] [-ssh-port 22] [-stun stun:host:3478]
-  peertty connect     -offer SESSION.offer -answer SESSION.answer -code-file PRIVATE_FILE [-key OPERATOR.key -peer HOST_FINGERPRINT] [-stun stun:host:3478]
+  peertty connect     -offer SESSION.offer -answer SESSION.answer [-key OPERATOR.key -peer HOST_FINGERPRINT] [-stun stun:host:3478]
 
 Use connect as an OpenSSH ProxyCommand. Each offer and answer needs a new filename.`
 
@@ -58,6 +59,14 @@ func main() {
 
 func exitCode(args []string, err error, diag io.Writer) int {
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		if len(args) > 0 && args[0] == console.BuiltinLinkCommand {
+			var remote interface{ ExitStatus() int }
+			if errors.As(err, &remote) && remote.ExitStatus() > 0 && remote.ExitStatus() < 256 {
+				return remote.ExitStatus()
+			}
+			fmt.Fprintln(diag, "peertty:", err)
+			return 255
+		}
 		var exit *exec.ExitError
 		if len(args) > 0 && (args[0] == "link" || args[0] == "cp" || args[0] == "sftp") && errors.As(err, &exit) && exit.ExitCode() > 0 {
 			return exit.ExitCode()
@@ -152,6 +161,13 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	switch args[0] {
+	case console.BuiltinLinkCommand:
+		return console.BuiltinLink(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr)
+	case builtinssh.SFTPCommand:
+		if err := parse(); err != nil {
+			return err
+		}
+		return builtinssh.ServeFiles(os.Stdin, os.Stdout)
 	case console.ClipboardOwnerCommand:
 		if err := parse(); err != nil {
 			return err
@@ -208,6 +224,7 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&opts.KeyPath, "key", "", "使用指定的本地配置路径")
 		fs.StringVar(&opts.STUN, "stun", "auto", "auto 使用默认 STUN，可指定逗号分隔的地址或 none")
 		fs.StringVar(&opts.SSHConfig, "ssh-config", "", "控制端的 OpenSSH 配置文件")
+		fs.StringVar(&opts.SSHMode, "ssh-mode", "", "默认内置 SSH (builtin)，system 使用系统 OpenSSH")
 		fs.IntVar(&opts.SSHPort, "ssh-port", 22, "被控端回环 SSH 端口")
 		fs.DurationVar(&opts.TTL, "ttl", time.Hour, "默认授权时长")
 		fs.BoolVar(&opts.NoClipboard, "no-clipboard", false, "关闭本次运行的凭证自动复制")
@@ -298,7 +315,7 @@ func runSession(ctx context.Context, command string, fs *flag.FlagSet, parse fun
 		fs.IntVar(&opts.SSHPort, "ssh-port", 22, "local loopback SSH service port")
 	} else {
 		fs.StringVar(&answer, "answer", "", "new signed answer file")
-		fs.StringVar(&codeFile, "code-file", "", "private file containing this invitation's separately received pairing code")
+		fs.StringVar(&codeFile, "code-file", "", "only for a legacy v4 invitation: private pairing code file")
 	}
 	if err := parse(); err != nil {
 		return err
@@ -332,25 +349,24 @@ func runSession(ctx context.Context, command string, fs *flag.FlagSet, parse fun
 	opts.Foreground = foreground
 	opts.Profile = path
 	if command == "host" {
-		opts.Approval = func(ctx context.Context, _ grant.PairingCode) (string, error) { return approval(ctx) }
+		opts.Approval = approval
 		return session.Host(ctx, opts)
 	}
 	if answer == "" {
 		return errors.New("missing -answer")
 	}
-	if codeFile == "" {
-		return errors.New("missing -code-file for this invitation")
-	}
-	opts.PairingCode, err = grant.ReadPairingCode(codeFile)
-	if err != nil {
-		return err
+	if codeFile != "" {
+		opts.PairingCode, err = grant.ReadPairingCode(codeFile)
+		if err != nil {
+			return err
+		}
 	}
 	return session.Connect(ctx, opts.Options, answer, stdio{os.Stdin, os.Stdout})
 }
 
 func approval(ctx context.Context) (string, error) {
 	fmt.Fprintln(os.Stderr, "Approval lets this device connect to local SSH. Your SSH server decides which accounts may log in.")
-	fmt.Fprintln(os.Stderr, "To grant this session, enter the returned answer file path (Enter cancels):")
+	fmt.Fprintln(os.Stderr, "Verify the host fingerprint with the controller. Enter the trusted answer file path to approve (Enter cancels):")
 	type input struct {
 		path string
 		err  error

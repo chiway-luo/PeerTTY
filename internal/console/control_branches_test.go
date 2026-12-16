@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -18,6 +19,34 @@ import (
 	"peertty/internal/grant"
 	"peertty/internal/localssh"
 )
+
+func TestInvitationFieldUsesOneReadUntilAnExplicitCommand(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		input := make(chan line, 1)
+		var out bytes.Buffer
+		ui := Console{pending: input, fullScreen: true, out: &out}
+		var polls int
+		_, _, err := ui.readInvitation(t.Context(), "", func(context.Context, string) (active.State, error) {
+			want := []string{waitingForInvitation, "正在重连", "/link"}
+			if polls >= len(want) || !strings.Contains(ui.grantClock, want[polls]) || ui.pending != input {
+				t.Fatalf("wrong invitation state at poll %d: %q", polls, ui.grantClock)
+			}
+			polls++
+			st := active.State{Role: "control", ID: "grant", Phase: "ready"}
+			if polls == 1 {
+				st.Phase = "disconnected"
+			}
+			if polls == len(want) {
+				input <- line{text: "/link"}
+			}
+			return st, nil
+		})
+		if !errors.Is(err, errInvitationLink) || polls != 3 || ui.pending != nil || ui.hasStatusRow() ||
+			strings.Count(out.String(), "邀请文件路径或整段邀请文本") != 1 {
+			t.Fatalf("unexpected invitation handoff: %v", err)
+		}
+	})
+}
 
 func TestInvitationFieldRejectsReceiptAndAcceptsNextInvitation(t *testing.T) {
 	_, host, err := ed25519.GenerateKey(nil)
@@ -53,7 +82,7 @@ func TestInvitationFieldRejectsReceiptAndAcceptsNextInvitation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in, screen := sshMenuInput(t, tc.next)
 			ui := Console{in: in, out: screen, fullScreen: true}
-			got, text, err := ui.readInvitation(t.Context(), receipt.String())
+			got, text, err := ui.readInvitation(t.Context(), receipt.String(), active.Status)
 			if !strings.Contains(screen.String(), "回执") {
 				t.Fatal("invitation field accepted the receipt without telling the user")
 			}
@@ -90,12 +119,10 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := fixtureCode.Seal(&ticket); err != nil {
-			t.Fatal(err)
-		}
 		return ticket
 	}
 	scoped := newOffer(host, "robot", remoteSSHHost, deadline)
+	legacy := legacyInvitation(t, scoped, host)
 	standard := newOffer(host, "robot", nil, deadline)
 	noSuggestion := newOffer(host, "", nil, deadline)
 	self := newOffer(operatorKey, "robot", nil, deadline)
@@ -120,8 +147,8 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 		wantScoped                            bool
 	}{
 		{name: "scoped default", offer: scoped, input: []string{""}, wantUser: "robot", wantScoped: true, useText: true},
-		{name: "correct code on the same invite", offer: scoped, priorCodes: []string{"incomplete", strings.Repeat("F", 32)}, input: []string{""}, wantUser: "robot", wantScoped: true, promptForInvite: true},
-		{name: "cancel after a typo", offer: scoped, priorCodes: []string{"incomplete", "q"}, wantErr: "返回菜单"},
+		{name: "correct code on the same invite", offer: legacy, priorCodes: []string{"incomplete", strings.Repeat("F", 32)}, input: []string{""}, wantUser: "robot", wantScoped: true, promptForInvite: true},
+		{name: "cancel after a typo", offer: legacy, priorCodes: []string{"incomplete", "q"}, wantErr: "返回菜单"},
 		{name: "system SSH explicitly", offer: scoped, input: []string{"/ssh", "", ""}, wantUser: "robot"},
 		{name: "alternate account and key", offer: scoped, input: []string{"operator", secretPath}, wantUser: "operator", wantIdentity: secretPath},
 		{name: "correct invitation path account and key in place", offer: scoped, interactive: true, promptForInvite: true,
@@ -129,7 +156,7 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 		{name: "normal invitation", offer: standard, input: []string{"", ""}, wantUser: "robot", promptForInvite: true},
 		{name: "no account in invitation", offer: noSuggestion, input: []string{"operator", ""}, wantUser: "operator"},
 		{name: "no scoped shortcut to a different account", offer: scoped, input: []string{"/ssh", "operator", ""}, wantUser: "operator"},
-		{name: "preflight abort", sshNotReady: true, input: []string{"q"}, wantErr: "返回菜单"},
+		{name: "system client preflight abort", offer: standard, sshNotReady: true, input: []string{"", "q"}, wantErr: "返回菜单"},
 		{name: "abort invitation prompt", promptForInvite: true, input: []string{"q"}, wantErr: "返回菜单"},
 		{name: "missing invitation file", wantErr: "missing file"},
 		{name: "same image can pair", offer: self, input: []string{"", ""}, wantUser: "robot"},
@@ -158,9 +185,9 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 					t.Fatal(err)
 				}
 			}
-			input := append(append(slices.Clone(tc.priorCodes), string(fixtureCode)), tc.input...)
-			if tc.sshNotReady || tc.name == "abort invitation prompt" {
-				input = tc.input
+			input := tc.input
+			if tc.offer.RequiresPairingCode() {
+				input = append(append(slices.Clone(tc.priorCodes), string(fixtureCode)), tc.input...)
 			}
 			if tc.promptForInvite {
 				if tc.name != "abort invitation prompt" {
@@ -204,6 +231,9 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 					return active.State{}, startErr
 				},
 			})
+			if !tc.offer.RequiresPairingCode() && strings.Contains(log.String(), "配对码") {
+				t.Fatal("unexpected pairing code prompt for a new invitation")
+			}
 			if tc.wantUser != "" {
 				if calls != 1 || !errors.Is(err, startErr) {
 					t.Fatalf("start calls = %d; error = %v", calls, err)
@@ -223,6 +253,21 @@ func TestControllerSelectsExplicitLoginWithoutStartingUnapprovedSession(t *testi
 			}
 		})
 	}
+}
+
+// Recreate the wire format used by a pre-0.6.7 host.
+func legacyInvitation(t *testing.T, offer grant.Ticket, key ed25519.PrivateKey) grant.Ticket {
+	t.Helper()
+	offer.Claims.Version = 4
+	data, err := json.Marshal(offer.Claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer.Signature = ed25519.Sign(key, append([]byte("PeerTTY signed session v4\x00"), data...))
+	if err := fixtureCode.Seal(&offer); err != nil {
+		t.Fatal(err)
+	}
+	return offer
 }
 
 func TestPairingCodeStopsAtInvitationExpiry(t *testing.T) {
@@ -259,7 +304,7 @@ func TestControllerReusesOnlyReceiptForSelectedInvitation(t *testing.T) {
 		{name: "existing waiting grant", phase: "waiting"},
 		{name: "existing ready grant shows receipt without opening terminal", phase: "ready"},
 		{name: "other invitation cannot replace active grant", phase: "waiting", different: true},
-		{name: "new worker publishes receipt and stays pending approval", phase: "waiting", newWorker: true, input: string(fixtureCode) + "\n\n\n"},
+		{name: "new worker publishes receipt and stays pending approval", phase: "waiting", newWorker: true, input: "\n\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -267,9 +312,6 @@ func TestControllerReusesOnlyReceiptForSelectedInvitation(t *testing.T) {
 			selected := offer
 			if tc.different {
 				selected = other
-			}
-			if err := fixtureCode.Seal(&selected); err != nil {
-				t.Fatal(err)
 			}
 			if err := selected.WriteNew(invitePath); err != nil {
 				t.Fatal(err)

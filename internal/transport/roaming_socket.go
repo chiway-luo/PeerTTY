@@ -6,7 +6,9 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -44,12 +46,22 @@ type roamPacket struct {
 
 type roamSocket struct {
 	transport.UDPConn
-	owner *roaming
-	bound netip.AddrPort // wildcard sockets obtain the NIC from each validated reply
-	queue chan roamPacket
-	read  *deadline.Deadline
-	done  chan struct{}
-	once  sync.Once
+	owner        *roaming
+	bound        netip.AddrPort // wildcard sockets obtain the NIC from each validated reply
+	mapped       bool           // guarded by owner.mu, appears as a base in our final SDP
+	retired      bool           // guarded by owner.mu, no more probes or late replies on this spare
+	services     atomic.Pointer[[]netip.AddrPort]
+	discovery    returnDiscovery // only on the extra recovery socket, under owner.mu
+	standbyAfter time.Time       // under owner.mu, applies only to unselected ICE checks
+	queue        chan roamPacket
+	read         *deadline.Deadline
+	done         chan struct{}
+	once         sync.Once
+}
+
+func (s *roamSocket) discoverySource(from netip.AddrPort) bool {
+	services := s.services.Load()
+	return services != nil && slices.Contains(*services, from)
 }
 
 func (r *roaming) socket(conn transport.UDPConn, candidate bool) *roamSocket {
@@ -57,7 +69,7 @@ func (r *roaming) socket(conn transport.UDPConn, candidate bool) *roamSocket {
 }
 
 func (r *roaming) newSocket(conn transport.UDPConn, candidate bool, bound netip.AddrPort) *roamSocket {
-	s := &roamSocket{UDPConn: conn, owner: r, done: make(chan struct{}), bound: bound}
+	s := &roamSocket{UDPConn: &boundedUDP{UDPConn: conn}, owner: r, done: make(chan struct{}), bound: bound}
 	if candidate {
 		if bound.IsValid() {
 			r.mu.Lock()
@@ -67,19 +79,19 @@ func (r *roaming) newSocket(conn transport.UDPConn, candidate bool, bound netip.
 		s.queue = make(chan roamPacket, 128)
 		s.read = deadline.New()
 	}
-	go s.pump()
+	go s.pump(conn)
 	return s
 }
 
-func (s *roamSocket) pump() {
+func (s *roamSocket) pump(raw transport.UDPConn) {
 	buf := make([]byte, 65535)
 	read := func(b []byte) (int, net.Addr, int, error) {
-		n, addr, err := s.UDPConn.ReadFrom(b)
+		n, addr, err := raw.ReadFrom(b)
 		return n, addr, 0, err
 	}
 	// The kernel chooses the NIC for a wildcard recovery socket anew for
 	// each destination. Attribute the validated response, not the socket.
-	if udp, ok := s.UDPConn.(*net.UDPConn); ok && !s.bound.IsValid() {
+	if udp, ok := raw.(*net.UDPConn); ok && !s.bound.IsValid() {
 		if observed := packetInterfaceReader(udp); observed != nil {
 			read = observed
 		}
@@ -104,6 +116,8 @@ func (s *roamSocket) pump() {
 			s.owner.receiveOn(wirePath{s, normalizeAddrPort(from.AddrPort())}, buf[:n], ifIndex)
 		} else if s.queue != nil {
 			s.deliver(buf[:n], from)
+		} else {
+			s.readReturnMapping(buf[:n], normalizeAddrPort(from.AddrPort()))
 		}
 	}
 }
@@ -146,12 +160,17 @@ func (s *roamSocket) WriteTo(data []byte, dest net.Addr) (int, error) {
 	}
 	n, err := writeStartupDatagram(s.UDPConn, data, dest, s.owner.reserveStartupCopy(data, time.Now()))
 	if s.owner.keys.Load() != nil && routeUnavailable(err) {
+		if err == errDatagramStalled {
+			s.owner.mu.Lock()
+			s.standbyAfter = time.Now().Add(standbyRetryDelay)
+			s.owner.mu.Unlock()
+		}
 		return len(data), nil
 	}
 	return n, err
 }
 
-// A best-effort startup copy goes to the same ICE-selected peer. Reuse the
+// A best-effort copy goes to the same verified peer. Reuse the
 // identical wire bytes so the receiving replay filters discard the duplicate.
 func writeStartupDatagram(conn transport.UDPConn, data []byte, dest net.Addr, repeat bool) (int, error) {
 	n, err := conn.WriteTo(data, dest)

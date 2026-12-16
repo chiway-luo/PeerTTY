@@ -41,38 +41,25 @@ func (v terminalView) hostGuide(st active.State, copyStatus string) string {
 	} else if copyStatus == "" {
 		detail("输入 c 复制邀请")
 	}
-	b.WriteString(gap)
-	if compact {
-		b.WriteString(v.guideStep(2, "另用可信渠道传一次性配对码"))
-	} else {
-		b.WriteString(v.guideStep(2, "单独传递一次性配对码"))
-		detail("换一条已核实对方身份的渠道，例如给对方打电话。")
-	}
-	code := v.accent(string(st.PairingCode))
-	expires := "授权有效至 " + st.Deadline.Local().Format("01-02 15:04")
-	if ansi.StringWidth(code+"    "+expires)+len(indent) <= v.width {
-		detail(code + "    " + expires)
-	} else {
-		// On a 36-column terminal the whole code fits if it uses the margins.
-		if width := ansi.StringWidth(code); width > v.width && width <= v.width+2*len(v.margin) {
-			fmt.Fprintln(&b, code)
-		} else {
-			detail(code)
-		}
-		detail(expires)
+	detail("授权有效至 " + st.Deadline.Local().Format("01-02 15:04"))
+	if st.PairingCode != "" {
+		// A v4 background grant may still be waiting when the menu is upgraded.
+		detail("旧版授权，请单独传递一次性配对码")
+		detail(v.accent(string(st.PairingCode)))
 	}
 	if st.Note != "" && !compact {
 		detail("本次使用系统 SSH 认证 · 输入 d 查看原因")
 	}
 	b.WriteString(gap)
 	if compact {
-		b.WriteString(v.guideStep(3, "粘贴回执或输入回执文件路径"))
+		b.WriteString(v.guideStep(2, "粘贴回执或输入回执文件路径"))
 		detail(v.actionKey("p 读取剪贴板回执"))
 		b.WriteString(v.composer("输入后按回车", v.actionKey("d 详情与快捷键")))
 		return b.String()
 	}
-	b.WriteString(v.guideStep(3, "收到回执后，在下方粘贴"))
+	b.WriteString(v.guideStep(2, "收到回执后，在下方粘贴"))
 	detail(v.actionKey("p 读取剪贴板回执") + "  或输入回执文件路径")
+	detail("批准前通过电话等可信渠道核对回执页的会话指纹。")
 	footer := v.actionKey("d 文件与网络详情") + "  " + v.actionKey("b 返回菜单并保留授权") + "  " + v.actionKey("q 撤销本次授权")
 	if ansi.StringWidth(footer) > v.width {
 		footer = v.actionKey("d 详情与快捷键")
@@ -98,7 +85,11 @@ func (t *Console) hostDetailsPrompt() {
 	fmt.Fprint(t.pageOut(), v.composer("回车返回配对步骤", "也可粘贴回执或输入快捷键后回车"))
 }
 
-func (v terminalView) hostApproval(offer, answer grant.Ticket) string {
+func adminApproval(name string) string {
+	return "管理员权限 · 账号 " + name + " 可执行命令及读写文件"
+}
+
+func (v terminalView) hostApproval(offer, answer grant.Ticket, elevated bool) string {
 	var b strings.Builder
 	compact := v.height < 23 || v.width < 58
 	indent := "   "
@@ -113,6 +104,9 @@ func (v terminalView) hostApproval(offer, answer grant.Ticket) string {
 		b.WriteString(v.guideStep(1, "核对请求控制的设备"))
 	}
 	detail("请核对控制方回执页上的指纹")
+	if !compact {
+		detail("请通过电话等可信渠道确认，指纹不符请撤销。")
+	}
 	if name := answer.Claims.DeviceName; validDeviceName(name) {
 		detail("控制设备  " + name)
 	}
@@ -122,14 +116,18 @@ func (v terminalView) hostApproval(offer, answer grant.Ticket) string {
 	if !compact {
 		b.WriteString("\n" + v.guideStep(2, "确认本次授权范围"))
 	}
-	if len(answer.Claims.SSHLoginKey) > 0 {
+	if offer.BuiltinSSH() && elevated {
+		detail(v.ink("1;33", adminApproval(offer.Claims.SSHUser)))
+	} else if offer.BuiltinSSH() {
+		detail("内置 SSH · 账号 " + offer.Claims.SSHUser + " 可执行命令及读写文件")
+	} else if len(answer.Claims.SSHLoginKey) > 0 {
 		detail("批准后可直接登录账号 " + offer.Claims.SSHUser)
 	} else if compact {
 		detail(systemAccountScope)
 	} else {
 		detail(systemAccountScope + "，每次登录均需通过系统认证。")
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+	if !elevated && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
 		detail("可按账号已有的 sudo 规则提权")
 	}
 	detail("授权期内可开多终端，关菜单仍有效")

@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from menu_check import LAN, check, grant_snapshot
+from menu_check import LAN, check, grant_snapshot, wait_migrated
 from ssh_check import command, endpoint
 
 
@@ -55,7 +55,7 @@ def weak_link(windows, pids, keys, programs):
     print(f"{len(payload)} bytes echoed exactly in {time.monotonic() - start:.1f}s", flush=True)
 
 
-def check_alternate_port(guest, windows, pids, keys, programs, offer, answer):
+def check_alternate_port(guest, windows, pids, keys, programs, offer, answer, username="ptlab"):
     def udp_port(role, ticket):
         sdp = json.loads(command(role, "cat", ticket))["claims"]["sdp"]
         candidates = [line.split() for line in sdp.splitlines() if line.startswith("a=candidate:")]
@@ -72,10 +72,9 @@ def check_alternate_port(guest, windows, pids, keys, programs, offer, answer):
     result = command("engineer", programs["engineer"], "link", "-key", keys["engineer"], "--", "id -un")
     counter = guest("device", "dropped-udp-pair", stdout=subprocess.PIPE).stdout
     dropped = re.search(r"packets ([1-9]\d*) ", counter)
-    if result != "ptlab" or not dropped:
+    if result != username or not dropped:
         raise RuntimeError(f"selected UDP flow did not drop traffic or SSH login failed: {counter}, {result!r}")
-    if any("换网直连" not in command(r, programs[r], "status", "-key", keys[r]) for r in keys):
-        raise RuntimeError("both workers must confirm the alternate UDP path")
+    wait_migrated(keys, programs)
     print(f"original UDP pair still blocked ({dropped[1]} drops); both shell PIDs returned in {elapsed:.1f}s "
           "and a fresh SSH login succeeded", flush=True)
 

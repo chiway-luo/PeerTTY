@@ -156,12 +156,16 @@ RULES
     echo "$profile $mode" > "$state/profile"
 }
 
-roam_prepare() {
-    [[ $(<"$state/profile") == "clean routed" ]]
+roam_link() {
     ip -n "$gw" link add roamlan type veth peer name roam0 netns "$app"
     ip -n "$gw" link set roamlan mtu 1400 up
     ip -n "$gw" addr add "10.78.$side.1/24" dev roamlan
     ip -n "$gw" addr add "198.18.1.$side/32" dev wan0
+}
+
+roam_prepare() {
+    [[ $(<"$state/profile") == "clean routed" ]]
+    roam_link
     ip -n "$gw" route add "198.18.1.$other/32" via "$peer_wan"
     ip netns exec "$gw" nft insert rule ip peertty forward iifname roamlan oifname wan0 accept
     ip netns exec "$gw" nft insert rule ip peertty forward iifname wan0 oifname roamlan accept
@@ -180,6 +184,55 @@ table ip peertty_roam {
 RULES
 }
 
+# A and B both use IPv4 NAT. B only admits replies on its existing flows.
+# Vary what happens at the fixed gateway when packets arrive from B. The
+# open variant tracks only UDP ports used by the isolated app and only
+# admits packets from the other lab gateway. No management NIC is involved.
+roam_nat_prepare() {
+    local trial=$1 target=198.18.1.2 mapping="" inbound=""
+    [[ $(<"$state/profile") == "clean nat" ]]
+    [[ $trial == nat-switch || $trial == nat-switch-remap || $trial == nat-closed ]]
+    ip netns exec "$gw" nft insert rule ip peertty forward meta l4proto tcp drop
+    if [[ $role == device ]]; then
+        roam_link
+        if [[ $trial == nat-switch-remap ]]; then mapping=' : udp sport ^ 256'; fi
+        # Replies to established mappings are already on the forward path.
+        # Drop unmapped datagrams to B's WAN address just as on A, before
+        # conntrack can reserve a tuple for an unsolicited incoming packet.
+        ip netns exec "$gw" nft -f - <<RULES
+insert rule ip peertty forward iifname "roamlan" oifname "wan0" ip saddr 10.78.2.2 ip daddr { $peer_wan, 198.19.1.2 } meta l4proto udp accept
+insert rule ip peertty forward iifname "wan0" oifname "roamlan" ip daddr 10.78.2.2 meta l4proto udp ct state established,related accept
+table ip peertty_roam {
+    counter translated {}
+    chain reject_unmapped { type filter hook input priority filter; iifname "wan0" ip daddr $target meta l4proto udp drop; }
+    chain post { type nat hook postrouting priority srcnat; oifname "wan0" ip saddr 10.78.2.2 udp sport >= 1024 snat to $target$mapping; }
+    chain observe { type filter hook postrouting priority 115; oifname "wan0" ip saddr $target ip daddr $peer_wan meta l4proto udp counter name translated; }
+}
+RULES
+    else
+        ip -n "$gw" route add "$target/32" via "$peer_wan"
+        if [[ $trial != nat-closed ]]; then
+            inbound="iifname \"wan0\" ip saddr $target ip daddr $wan udp dport @ports dnat to $lan.2"
+        fi
+        ip netns exec "$gw" nft -f - <<RULES
+insert rule ip peertty forward iifname "lan0" oifname "wan0" ip saddr $lan.2 ip daddr $target meta l4proto udp accept
+insert rule ip peertty forward iifname "wan0" oifname "lan0" ip saddr $target ip daddr $lan.2 meta l4proto udp ct status dnat accept
+table ip peertty_roam {
+    set ports { type inet_service; flags dynamic,timeout; timeout 2m; }
+    counter translated {}
+    counter refused {}
+    chain ports_used { type filter hook postrouting priority 115; oifname "wan0" ip saddr $wan ip daddr { $peer_wan, 198.19.2.2 } meta l4proto udp update @ports { udp sport timeout 2m }; }
+    chain pre {
+        type nat hook prerouting priority dstnat;
+        $inbound
+    }
+    chain observe { type filter hook forward priority mangle; iifname "wan0" ip saddr $target ip daddr $lan.2 meta l4proto udp counter name translated; }
+    chain observe_unmapped { type filter hook input priority -10; iifname "wan0" ip saddr $target ip daddr $wan meta l4proto udp counter name refused; }
+}
+RULES
+    fi
+}
+
 roam_cut() {
     ip -n "$app" addr del "$lan.2/24" dev eth0
     ip -n "$app" link set eth0 down
@@ -191,10 +244,14 @@ roam_join() {
     ip -n "$app" route replace default via "10.78.$side.1" dev roam0
 }
 
-roam_restore() {
+roam_original() {
     ip -n "$app" link set eth0 up
     ip -n "$app" addr replace "$lan.2/24" dev eth0
     ip -n "$app" route replace default via "$lan.1" dev eth0
+}
+
+roam_restore() {
+    roam_original
     if ip -n "$gw" link show roamlan >/dev/null 2>&1; then ip -n "$gw" link del roamlan; fi
     if ip netns exec "$gw" nft list table ip peertty_roam >/dev/null 2>&1; then
         ip netns exec "$gw" nft delete table ip peertty_roam
@@ -214,9 +271,34 @@ case "$action" in
         ;;
     profile) apply_profile "$@" ;;
     roam-prepare) roam_prepare ;;
+    roam-nat-prepare) roam_nat_prepare "$1" ;;
+    roam-refused) ip netns exec "$gw" nft list counter ip peertty_roam refused ;;
     roam-cut) roam_cut ;;
     roam-join) roam_join ;;
+    roam-cut-new)
+        ip -n "$app" addr del "10.78.$side.2/24" dev roam0
+        ip -n "$app" link set roam0 down
+        ;;
+    roam-original) roam_original ;;
     roam-count) ip netns exec "$gw" nft list counter ip peertty_roam translated ;;
+    roam-hold-wan|roam-resume-wan)
+        # B has a working LAN address and route before its upstream is
+        # available. Preserve the NAT rules, zone and interfaces throughout.
+        [[ $role == device && $(<"$state/profile") == "clean nat" ]]
+        ip -n "$gw" link show roamlan >/dev/null
+        loss=100%
+        if [[ $action == roam-resume-wan ]]; then loss=0%; fi
+        ip netns exec "$gw" tc qdisc change dev wan0 root handle 1: netem limit 150 loss "$loss"
+        ;;
+    roam-shape)
+        # Keep the two roaming rulesets in place. The lab controller
+        # reinstalls the original qdisc when the test exits.
+        [[ $(<"$state/profile") == "clean routed" ]]
+        ip -n "$gw" link show roamlan >/dev/null
+        ip netns exec "$gw" tc qdisc change dev wan0 root handle 1: netem limit 150 \
+            delay 90ms 20ms loss 4% duplicate 1% reorder 3% rate 768kbit
+        ;;
+    roam-stats) ip netns exec "$gw" tc -s qdisc show dev wan0 ;;
     roam-restore) roam_restore ;;
     stun)
         server=/usr/local/lib/peertty-lab/stun-only-server
@@ -233,7 +315,9 @@ case "$action" in
         fi
         ;;
     block-inbound-tcp)
-        [[ $(<"$state/profile") == "udp-blocked routed" ]]
+        # The UDP-only handover tests call this on both isolated gateways
+        # before pairing, so that ICE-TCP cannot hide a failed UDP migration.
+        [[ $(<"$state/profile") == "udp-blocked routed" || $(<"$state/profile") == "clean routed" ]]
         ip netns exec "$gw" nft insert rule ip peertty forward iifname wan0 oifname lan0 meta l4proto tcp ct state new counter drop
         ;;
     drop-udp-pair)

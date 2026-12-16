@@ -145,9 +145,9 @@ func guardCmd(exe, deadline string) *exec.Cmd {
 	return backgroundCommand(context.Background(), exe, GuardCommand, deadline)
 }
 
-// The guard is a dedicated subprocess. Its non-inheritable job handle lives
+// OwnProcessTree is for dedicated subprocesses. Its non-inheritable job handle lives
 // until process exit, when Windows also terminates any remaining sshd children.
-func ownProcessTree() (windows.Handle, error) {
+func OwnProcessTree() (windows.Handle, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return 0, err
@@ -216,7 +216,7 @@ func serveLocal(ctx context.Context, ports <-chan int, out io.Writer, mode, dir 
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("请安装并初始化 Windows OpenSSH Server: %w", err)
 	}
-	job, err := ownProcessTree()
+	job, err := OwnProcessTree()
 	if err != nil {
 		return fmt.Errorf("创建临时 OpenSSH 进程组: %w", err)
 	}

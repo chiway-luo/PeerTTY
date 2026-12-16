@@ -47,6 +47,7 @@ type Peer struct {
 	tcpMux      ice.TCPMux
 	startTCP    context.CancelFunc
 	noRoundTrip atomic.Bool
+	probeEarly  atomic.Bool
 	selectedTCP atomic.Bool
 	route       atomic.Pointer[string]
 	interfaces  map[string]string                    // gathered local address -> interface name
@@ -108,6 +109,9 @@ func newPeerOn(parent context.Context, spec string, mode peerMode, base piontran
 	var roam *roaming
 	lifetime, cancel := context.WithCancelCause(parent)
 	refreshCtx, stopRefresh := context.WithCancel(parent)
+	if mode == singleSession {
+		network = foregroundNet{network}
+	}
 	if mode == reusableSession {
 		roam, err = newRoaming(lifetime)
 		if err != nil {
@@ -115,8 +119,23 @@ func newPeerOn(parent context.Context, spec string, mode peerMode, base piontran
 			cancel(err)
 			return nil, err
 		}
+		// Preserve per-interface binding for dedicated IPv4 return ports.
+		// Wildcard sockets still follow the current default route.
+		roam.listen = network.ListenUDP
 		network = &roamingNet{Net: network, roam: roam}
-		roam.listen = base.ListenUDP
+		// Pion invokes this after validating the ICE username and
+		// integrity. Discovery replies alone are not evidence of a peer.
+		settings.SetICEBindingRequestHandler(func(_ *stun.Message, local, remote ice.Candidate, _ *ice.CandidatePair) bool {
+			roam.inbound.Store(true)
+			if remote.Type() == ice.CandidateTypePeerReflexive && remote.NetworkType().IsUDP() {
+				base := endpoint(local.Address(), local.Port())
+				if related := local.RelatedAddress(); related != nil {
+					base = endpoint(related.Address, related.Port)
+				}
+				roam.observeRebinding(base, endpoint(remote.Address(), remote.Port()), time.Now())
+			}
+			return false // leave nomination to ICE
+		})
 	}
 	if len(urls) > 0 {
 		signaling = &signalingNet{Net: network, ctx: refreshCtx, interval: 15 * time.Second, retryDelay: time.Second, scopedSources: scopedSources}
@@ -200,6 +219,33 @@ func (p *Peer) Connected() bool {
 	return p.pc.ConnectionState() == webrtc.PeerConnectionStateConnected && !p.noRoundTrip.Load()
 }
 
+// WaitingDetail reports only local observations. In particular a controller
+// with no inbound traffic cannot know whether the receipt was approved.
+func (p *Peer) WaitingDetail() string {
+	switch p.pc.ICEConnectionState() {
+	case webrtc.ICEConnectionStateConnected, webrtc.ICEConnectionStateCompleted:
+		return "ICE 已完成双向检查，正在等待加密数据通道。"
+	}
+	if p.Migrated() {
+		return "已验证过 UDP 往返，正在等待 ICE 协商完成。"
+	}
+	if r := p.roam; r != nil {
+		if ip := r.rewritten.Load(); ip != nil {
+			// A bound IPv6 socket can include a scope ID. interfaceNames
+			// stores the unzoned address and omits ambiguous interfaces.
+			name := p.interfaces[ip.WithZone("").String()]
+			if name != "" {
+				name = "（" + name + "）"
+			}
+			return "已验证对端探测" + name + "，但来源显示为 STUN 服务器，无法按这个地址回包。请检查 VPN 或网关是否改写 UDP 来源。"
+		}
+		if r.inbound.Load() {
+			return "已收到对端探测，尚未建立双向直连。请在另一端运行 peertty status，核对回程是否可达。"
+		}
+	}
+	return "尚未收到通过验证的对端探测。请检查双方是否有可互通的 UDP 或 TCP 路径。"
+}
+
 func (p *Peer) CanRoam() bool {
 	if p.roam == nil || p.roam.keys.Load() == nil || p.selectedTCP.Load() {
 		return false
@@ -218,7 +264,9 @@ func (p *Peer) BindGrant(receiptSignature []byte) error {
 	if p.roam == nil {
 		return nil
 	}
-	return p.roam.enable(receiptSignature, p.Connected)
+	return p.roam.enable(receiptSignature, func() bool {
+		return p.Connected() && !p.probeEarly.Load()
+	})
 }
 
 func (p *Peer) Migrated() bool {
@@ -389,9 +437,6 @@ func (p *Peer) gather(ctx context.Context, desc webrtc.SessionDescription) (stri
 	case <-done:
 	}
 	sdp := compactSDP(p.pc.LocalDescription().SDP)
-	p.mu.Lock()
-	p.localBases = candidateBases(sdp)
-	p.mu.Unlock()
 	if gwCh != nil {
 		var err error
 		sdp, err = p.gatherMapping(ctx, gwCh, sdp, mapAndInjectUPnP)
@@ -399,7 +444,17 @@ func (p *Peer) gather(ctx context.Context, desc webrtc.SessionDescription) (stri
 			return "", err
 		}
 	}
+	// Use the final description, including any UPnP candidate, for both
+	// route attribution and the list of ports available for recovery.
+	local := inspectLocalICE(sdp)
+	p.mu.Lock()
+	p.localBases = local.bases
+	p.mu.Unlock()
 	if p.roam != nil {
+		p.roam.markLocalSockets(local)
+		if p.signaling != nil && (desc.Type == webrtc.SDPTypeOffer || p.roam.returns.supported) {
+			p.roam.gatherReturnPorts(ctx, local.bases, p.signaling.interval)
+		}
 		sdp = p.roam.advertise(sdp)
 	}
 	return sdp, nil
@@ -466,7 +521,7 @@ func (p *Peer) setRemote(kind webrtc.SDPType, raw string) error {
 		p.signaling.remote.Store(&candidates.mapped)
 	}
 	if p.roam != nil {
-		p.roam.setRemote(candidates.roamKey, kind == webrtc.SDPTypeAnswer, candidates.contacts)
+		p.roam.setRemote(candidates, kind == webrtc.SDPTypeAnswer)
 	}
 	go p.enableTCPFallback(candidates)
 	return nil
@@ -495,6 +550,10 @@ func (p *Peer) Channel(ctx context.Context) (datachannel.ReadWriteCloserDeadline
 			// The custom recovery protocol applies only to UDP. Keep the UDP
 			// candidate sockets open if ICE initially selects TCP.
 			p.selectedTCP.Store(pair.Local.Protocol == webrtc.ICEProtocolTCP)
+			if p.signaling != nil && p.CanRoam() {
+				p.roam.enableReturnHints(p.localBases)
+				go p.roam.maintainMappings(p.signaling.interval)
+			}
 			p.startHealthMonitor(iceTransport)
 		}
 		return result.channel, route, nil

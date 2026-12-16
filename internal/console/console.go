@@ -1,5 +1,4 @@
-// Package console implements the interactive device menu. Native OpenSSH owns
-// the actual terminal, including authentication, interrupts and window sizing.
+// Package console implements the interactive menu and selects the SSH client.
 package console
 
 import (
@@ -22,12 +21,17 @@ type Settings struct {
 	StateDir, KeyPath, STUN, SSHConfig string
 	Version                            string
 	SSHPort                            int
+	SSHMode                            string
 	TTL                                time.Duration
 	NoClipboard                        bool
 	stunSource                         string
 	// Explicit* marks flags supplied on the command line so saved settings.json
 	// defaults do not override them.
 	ExplicitSTUN, ExplicitSSHPort, ExplicitTTL, ExplicitNoClipboard bool
+}
+
+func (s Settings) builtinHost() bool {
+	return s.SSHMode == "builtin" || s.SSHMode == "" && !s.ExplicitSSHPort && s.SSHPort == 22
 }
 
 type Console struct {
@@ -52,6 +56,12 @@ type Console struct {
 var errBack = errors.New("返回菜单")
 
 func Run(ctx context.Context, opts Settings, in *os.File, out io.Writer) error {
+	if opts.SSHMode != "" && opts.SSHMode != "builtin" && opts.SSHMode != "system" {
+		return errors.New("SSH 模式可选 builtin 或 system")
+	}
+	if opts.ExplicitSSHPort && opts.SSHMode == "builtin" {
+		return errors.New("内置 SSH 不使用 -ssh-port，请移除端口参数")
+	}
 	if opts.SSHPort < 1 || opts.SSHPort > 65535 || opts.TTL <= 0 || opts.TTL > grant.MaxTTL {
 		return errors.New("SSH 端口或授权时长无效")
 	}
@@ -109,6 +119,16 @@ func (t *Console) menu(ctx context.Context) error {
 	return t.menuWithGrantActions(ctx, menuGrantActions{active.Status, t.control, t.controlPanel, t.linkSSH, active.Revoke})
 }
 
+// A status lookup ends before a role panel (or an invitation field) takes
+// ownership of the screen. Never leave the progress line above that prompt.
+func (t *Console) readGrantStatus(ctx context.Context, status func(context.Context, string) (active.State, error)) (active.State, error) {
+	if t.fullScreen {
+		t.line("正在读取本机授权状态…")
+		defer t.clearPage()
+	}
+	return status(ctx, t.KeyPath)
+}
+
 func (t *Console) menuWithGrantActions(ctx context.Context, actions menuGrantActions) error {
 	closeScreen := t.openScreen()
 	defer closeScreen()
@@ -132,13 +152,16 @@ func (t *Console) menuWithGrantActions(ctx context.Context, actions menuGrantAct
 		case "/quit":
 			return nil
 		case "/connect":
-			if t.fullScreen {
-				t.line("正在读取本机授权状态…")
-			}
-			if s, e := actions.status(ctx, t.KeyPath); e == nil && s.Role == "control" {
-				err = actions.panel(ctx, s, false, false)
-			} else {
+			s, lookupErr := t.readGrantStatus(ctx, actions.status)
+			switch {
+			case errors.Is(lookupErr, active.ErrInactive):
 				err = actions.control(ctx, "")
+			case lookupErr != nil:
+				err = lookupErr
+			case s.Role == "control":
+				err = actions.panel(ctx, s, false, false)
+			default:
+				err = grant.ErrInUse
 			}
 		case "/link":
 			var s active.State

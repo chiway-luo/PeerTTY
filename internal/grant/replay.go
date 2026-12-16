@@ -39,13 +39,17 @@ func (code PairingCode) OpenOffer(parent context.Context, profile string, offer 
 func (code PairingCode) consumeOffer(profile string, offer Ticket, host, controller string, now time.Time, clock func() time.Time) error {
 	if err := offer.VerifyOffer(host, controller, now); err != nil {
 		// Remember a genuinely expired invitation only after its signature
-		// and pairing proof have both authenticated it.
+		// and, for v4, its independent proof have authenticated it.
 		if !errors.Is(err, errTicketLifetime) || offer.Deadline().After(now) {
 			return err
 		}
 	}
-	if err := code.VerifyProof(offer); err != nil {
-		return err
+	if offer.RequiresPairingCode() {
+		if err := code.VerifyProof(offer); err != nil {
+			return err
+		}
+	} else if code != "" {
+		return errors.New("新版邀请不接受旧版配对码，请移除 -code-file")
 	}
 	if !filepath.IsAbs(profile) {
 		return errors.New("缺少记录已用邀请的本地配置路径")

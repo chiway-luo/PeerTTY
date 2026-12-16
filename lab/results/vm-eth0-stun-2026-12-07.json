@@ -1,0 +1,571 @@
+{
+  "purpose": "Why VM eth0 has no STUN mapping; repeat default reverse SSH while keeping both VPNs and LAN isolation active.",
+  "date": "2026-12-07",
+  "timezone": "Asia/Singapore",
+  "build": "PeerTTY 0.6.5+multinic.preview.2",
+  "sha256": {
+    "darwin_arm64": "a04db91b67aa9331e55e6dc0bee5ed92aee9c1575d642e38717dadd6d08af4eb",
+    "linux_arm64": "81c70bdc87c5369c3858c91d6008407600535f49713f383cf135926b25e2fe3b"
+  },
+  "installed_mac_version": "PeerTTY 0.6.5",
+  "topology": {
+    "Mac": "native host/target, existing VPN and Wi-Fi",
+    "VM": "Lima Ubuntu 22.04 ARM64 controller; WireGuard selected for the PeerTTY test UID; guest management retained separately",
+    "gateway": "second local VM forwards encrypted WireGuard into the Lima user-v2 network",
+    "same_LAN": "both endpoints keep VPN on; private, link-local and host-only PeerTTY paths blocked in both tests; no LAN-open control in this retest",
+    "no_software_or_network_override": "No changes to product, system DNS, Mac routing or VPN. Independent STUN queries use A records resolved over HTTPS only in the standalone probes. The two actual PeerTTY sessions used untouched auto defaults, unmodified signed files and temporary restricted localhost sshd."
+  },
+  "public_HTTPS_control": {
+    "verified_local_interfaces": {
+      "Mac_default": "utun7",
+      "Mac_VPN": "utun7",
+      "Mac_WiFi": null,
+      "VM_default": "wgpt0",
+      "VM_physical": "eth0"
+    },
+    "same_observed_public_IPv4": {
+      "VM_default and Mac_default": true,
+      "VM_default and Mac_WiFi": null,
+      "VM_default and VM_physical": true,
+      "Mac_WiFi and Mac_VPN": null
+    }
+  },
+  "OS_route_lookup_to_public_STUN": {
+    "Cloudflare": {
+      "Mac_unscoped": "utun7",
+      "VM_default": "wgpt0",
+      "VM_eth0_source": "eth0",
+      "VM_WireGuard_source": "wgpt0"
+    },
+    "Google": {
+      "Mac_unscoped": "utun7",
+      "VM_default": "wgpt0",
+      "VM_eth0_source": "eth0",
+      "VM_WireGuard_source": "wgpt0"
+    }
+  },
+  "independent_STUN": {
+    "method": "Matched two IPv4 destination:port pairs for every origin in the same run, source binding and SO_BINDTODEVICE (Linux) or IP_BOUND_IF (Darwin). Response required matching sender and transaction, correct magic cookie, success response type and a valid public XOR-MAPPED-ADDRESS. IPs are not retained.",
+    "Mac": {
+      "en0": {
+        "Cloudflare": {
+          "sent": 1,
+          "udp_datagrams_received": 1,
+          "valid_public_mapping": true,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        },
+        "Google": {
+          "sent": 1,
+          "udp_datagrams_received": 1,
+          "valid_public_mapping": true,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        }
+      },
+      "utun7": {
+        "Cloudflare": {
+          "sent": 3,
+          "udp_datagrams_received": 0,
+          "valid_public_mapping": false,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        },
+        "Google": {
+          "sent": 3,
+          "udp_datagrams_received": 0,
+          "valid_public_mapping": false,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        }
+      }
+    },
+    "raw_eth0": {
+      "standalone_UDP": {
+        "Cloudflare": {
+          "sent": 3,
+          "udp_datagrams_received": 0,
+          "valid_public_mapping": false,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        },
+        "Google": {
+          "sent": 3,
+          "udp_datagrams_received": 0,
+          "valid_public_mapping": false,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        }
+      },
+      "guest_capture": {
+        "engineer/eth0": {
+          "stun_packets": {
+            "Cloudflare/public/out": 3,
+            "Google/public/out": 3
+          },
+          "kernel_drops": 0
+        },
+        "engineer/wgpt0": {
+          "stun_packets": {},
+          "kernel_drops": 0
+        },
+        "device/wg0": {
+          "stun_packets": {},
+          "kernel_drops": 0
+        },
+        "device/wan0": {
+          "stun_packets": {},
+          "kernel_drops": 0
+        }
+      }
+    },
+    "raw_wgpt0": {
+      "standalone_UDP": {
+        "Cloudflare": {
+          "sent": 3,
+          "udp_datagrams_received": 0,
+          "valid_public_mapping": false,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        },
+        "Google": {
+          "sent": 3,
+          "udp_datagrams_received": 0,
+          "valid_public_mapping": false,
+          "socket_interface_pinned": true,
+          "source_address_bound": true
+        }
+      },
+      "guest_capture": {
+        "engineer/eth0": {
+          "stun_packets": {},
+          "kernel_drops": 0
+        },
+        "engineer/wgpt0": {
+          "stun_packets": {
+            "Cloudflare/public/out": 3,
+            "Google/public/out": 3
+          },
+          "kernel_drops": 0
+        },
+        "device/wg0": {
+          "stun_packets": {
+            "Cloudflare/public/out": 3,
+            "Google/public/out": 3
+          },
+          "kernel_drops": 0
+        },
+        "device/wan0": {
+          "stun_packets": {
+            "Cloudflare/public/out": 3,
+            "Google/public/out": 3
+          },
+          "kernel_drops": 0
+        }
+      }
+    }
+  },
+  "Linux_DNS": {
+    "standard_A_results": {
+      "stun.cloudflare.com": "benchmark/synthetic range",
+      "stun.l.google.com": "benchmark/synthetic range"
+    },
+    "normal_account_and_test_UID": {
+      "normal_login_account": {
+        "namespace_guard": "EACCES",
+        "text": {
+          "exit": 0,
+          "error": "",
+          "regular_A_synthetic": true
+        },
+        "raw": {
+          "exit": 1,
+          "error": "Cannot dump RR: Invalid argument",
+          "regular_A_synthetic": null
+        }
+      },
+      "PeerTTY_test_UID": {
+        "namespace_guard": "EACCES",
+        "text": {
+          "exit": 1,
+          "error": "stun.cloudflare.com: resolve call failed: Transport endpoint is not connected",
+          "regular_A_synthetic": null
+        },
+        "raw": {
+          "exit": 1,
+          "error": "stun.cloudflare.com: resolve call failed: Transport endpoint is not connected",
+          "regular_A_synthetic": null
+        }
+      }
+    },
+    "systemd_resolved_tests": {
+      "PeerTTY_UID": {
+        "namespace_guard": {
+          "stat_self": "ok",
+          "stat_init": "EACCES",
+          "same": null
+        },
+        "resolvectl_version": "systemd 249 (249.11-0ubuntu3.23)",
+        "resolvers": {
+          "eth0": {
+            "stun.cloudflare.com": {
+              "text": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              }
+            },
+            "stun.l.google.com": {
+              "text": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              }
+            }
+          },
+          "wgpt0": {
+            "stun.cloudflare.com": {
+              "text": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              }
+            },
+            "stun.l.google.com": {
+              "text": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "resolver error"
+              }
+            }
+          }
+        }
+      },
+      "guest_root": {
+        "namespace_guard": {
+          "stat_self": "ok",
+          "stat_init": "ok",
+          "same": true
+        },
+        "resolvectl_version": "systemd 249 (249.11-0ubuntu3.23)",
+        "resolvers": {
+          "eth0": {
+            "stun.cloudflare.com": {
+              "text": {
+                "exit": 0,
+                "A": "synthetic",
+                "result": "ok"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "cannot dump RR"
+              }
+            },
+            "stun.l.google.com": {
+              "text": {
+                "exit": 0,
+                "A": "synthetic",
+                "result": "ok"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "cannot dump RR"
+              }
+            }
+          },
+          "wgpt0": {
+            "stun.cloudflare.com": {
+              "text": {
+                "exit": 1,
+                "A": null,
+                "result": "no link DNS"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "no link DNS"
+              }
+            },
+            "stun.l.google.com": {
+              "text": {
+                "exit": 1,
+                "A": null,
+                "result": "no link DNS"
+              },
+              "raw": {
+                "exit": 1,
+                "A": null,
+                "result": "no link DNS"
+              }
+            }
+          }
+        }
+      }
+    },
+    "code": "internal/transport/stun_scope_linux.go lines 13-21; internal/transport/peer.go lines 87-92; internal/transport/stun_scope.go withDefaultLookup and scopedSTUN"
+  },
+  "default_isolated_SSH_runs": [
+    {
+      "direct_private_packet_matched_test_rule": true,
+      "signed_answer_delivered_and_approved": true,
+      "ssh_verified": false,
+      "mac_remote_command_started": false,
+      "seconds_from_approval_to_result": 60.089,
+      "mac_route": null,
+      "vm_route": null,
+      "expected_negative_diagnostics": [
+        "host 60 s ICE direct-path timeout"
+      ],
+      "mac_offer_counts": {
+        "en0/IPv6/udp/host": 4,
+        "utun7/IPv6/udp/host": 1,
+        "en0/IPv6/udp/srflx": 8,
+        "en0/IPv6/tcp/host": 4,
+        "utun7/IPv6/tcp/host": 1,
+        "en0/IPv4/udp/host": 1,
+        "utun7/IPv4/udp/host": 1,
+        "en0/IPv4/udp/srflx": 2,
+        "en0/IPv4/tcp/host": 1,
+        "utun7/IPv4/tcp/host": 1
+      },
+      "vm_answer_counts": {
+        "eth0/IPv4/tcp/host": 3,
+        "wgpt0/IPv4/tcp/host": 3,
+        "eth0/IPv6/tcp/host": 5,
+        "eth0/IPv4/udp/host": 1,
+        "wgpt0/IPv4/udp/host": 1
+      },
+      "public_IPv4_ICE_probes_at_VM": {
+        "public_phy_tx": {
+          "packets": 66,
+          "bytes": 9240
+        },
+        "public_tun_tx": {
+          "packets": 66,
+          "bytes": 9240
+        },
+        "public_phy_rx": {
+          "packets": 0,
+          "bytes": 0
+        },
+        "public_tun_rx": {
+          "packets": 0,
+          "bytes": 0
+        }
+      },
+      "default_STUN_on_interfaces": {
+        "engineer/eth0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        },
+        "engineer/wgpt0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        },
+        "device/wg0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        },
+        "device/wan0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        }
+      },
+      "test_start": "2026-12-07T02:11:12+08:00",
+      "mac_sshd_check": "verified pinned key, Darwin, hostname and remote digest for 4111 bytes on loopback",
+      "VPN_after_ICE": true
+    },
+    {
+      "direct_private_packet_matched_test_rule": true,
+      "signed_answer_delivered_and_approved": true,
+      "ssh_verified": false,
+      "mac_remote_command_started": false,
+      "seconds_from_approval_to_result": 60.111,
+      "mac_route": null,
+      "vm_route": null,
+      "expected_negative_diagnostics": [
+        "host 60 s ICE direct-path timeout"
+      ],
+      "mac_offer_counts": {
+        "en0/IPv4/udp/host": 1,
+        "utun7/IPv4/udp/host": 1,
+        "en0/IPv4/udp/srflx": 2,
+        "en0/IPv4/tcp/host": 1,
+        "utun7/IPv4/tcp/host": 1,
+        "en0/IPv6/tcp/host": 4,
+        "utun7/IPv6/tcp/host": 1,
+        "en0/IPv6/udp/host": 4,
+        "utun7/IPv6/udp/host": 1,
+        "en0/IPv6/udp/srflx": 8
+      },
+      "vm_answer_counts": {
+        "eth0/IPv4/udp/host": 1,
+        "wgpt0/IPv4/udp/host": 1,
+        "eth0/IPv4/tcp/host": 3,
+        "wgpt0/IPv4/tcp/host": 3,
+        "eth0/IPv6/tcp/host": 5
+      },
+      "public_IPv4_ICE_probes_at_VM": {
+        "public_phy_tx": {
+          "packets": 66,
+          "bytes": 9240
+        },
+        "public_tun_tx": {
+          "packets": 66,
+          "bytes": 9240
+        },
+        "public_phy_rx": {
+          "packets": 0,
+          "bytes": 0
+        },
+        "public_tun_rx": {
+          "packets": 0,
+          "bytes": 0
+        }
+      },
+      "default_STUN_on_interfaces": {
+        "engineer/eth0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        },
+        "engineer/wgpt0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        },
+        "device/wg0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        },
+        "device/wan0": {
+          "STUN_public_or_synthetic": {
+            "Cloudflare/synthetic/out": 11,
+            "Google/synthetic/out": 11
+          },
+          "kernel_drops": 0
+        }
+      },
+      "test_start": "2026-12-07T02:15:19+08:00",
+      "mac_sshd_check": "verified pinned key, Darwin, hostname and remote digest for 4111 bytes on loopback",
+      "VPN_after_ICE": true,
+      "test_UID_STUN_outbound_counts": {
+        "eth0/Cloudflare": 11,
+        "eth0/Google": 11,
+        "wgpt0/Cloudflare": 11,
+        "wgpt0/Google": 11
+      },
+      "Lima_host_UDP_to_signed_peer": {
+        "match": "live signed Mac offer, exact public IPv4 and UDP port, this lab Lima usernet PID only",
+        "samples": 92,
+        "by_Mac_interface": {
+          "utun7": {
+            "socket_count": 4,
+            "bytes_in": 0,
+            "bytes_out": 14784
+          }
+        }
+      }
+    }
+  ],
+  "final_state": {
+    "Mac_default": "utun7",
+    "VM_default_for_test_UID": "wgpt0",
+    "VM_recent_WireGuard_handshake": true,
+    "Mac_VPN_untouched": true,
+    "dedicated_VM_routes_and_LAN_block_retained": true,
+    "original_lab_profile": [
+      "extreme",
+      "nat"
+    ],
+    "temporary_observer_table_removed": true,
+    "no_PeerTTY_process_using_test_UID": true,
+    "no_Mac_temporary_SSH_directory": true,
+    "no_VM_temporary_SSH_directory": true,
+    "VM_encrypted_echoes_end": 2,
+    "engineer": "test captures ended and temporary header logs removed",
+    "device": "test captures ended and temporary header logs removed",
+    "mac_test_sshd_running": false,
+    "isolation_and_VPN_still_active": true
+  },
+  "Lima_public_STUN_socket_sampling": {
+    "eth0": {
+      "socket_samples": {
+        "samples": 1900,
+        "readable_udp_socket_samples": 11768,
+        "VPN_local_address_observations": [
+          0,
+          0
+        ],
+        "other_local_address_observations": [
+          0,
+          0
+        ]
+      },
+      "received_bindings": {
+        "Cloudflare": false,
+        "Google": false
+      }
+    },
+    "wgpt0": {
+      "socket_samples": {
+        "samples": 1900,
+        "readable_udp_socket_samples": 11971,
+        "VPN_local_address_observations": [
+          0,
+          0
+        ],
+        "other_local_address_observations": [
+          0,
+          0
+        ]
+      },
+      "received_bindings": {
+        "Cloudflare": false,
+        "Google": false
+      }
+    }
+  },
+  "interpretation_scope": "Interface capture and per-UID counters verify the guest paths. Host route lookup and HTTPS egress do not pin down the hop that dropped a STUN datagram. A socket sampler did not observe a persistent Lima UDP socket for the two public STUN service endpoints. Public SSH candidate probes and STUN server Binding requests are separate observations."
+}

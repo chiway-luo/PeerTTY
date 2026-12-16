@@ -63,9 +63,6 @@ func TestHostPanelApprovalAndRevocation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := fixtureCode.Seal(&reply); err != nil {
-			t.Fatal(err)
-		}
 		if err := reply.WriteNew(variant.path); err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +96,7 @@ func TestHostPanelApprovalAndRevocation(t *testing.T) {
 			defer cancel()
 			var out bytes.Buffer
 			c := Console{Settings: Settings{KeyPath: keyPath}, out: &out, in: hostPanelInput(t, tc.input)}
-			st := active.State{PairingCode: fixtureCode, ID: "chosen", Role: "host", Phase: tc.phase, Deadline: deadline, Exchange: path, Note: tc.note, RequireScoped: tc.requireScoped}
+			st := active.State{ID: "chosen", Role: "host", Phase: tc.phase, Deadline: deadline, Exchange: path, Note: tc.note, RequireScoped: tc.requireScoped}
 			var approved, revoked int
 			deps := hostPanelServices{
 				status: func(_ context.Context, path string) (active.State, error) {

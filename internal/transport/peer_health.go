@@ -27,17 +27,30 @@ func (p *Peer) startHealthMonitor(iceTransport *webrtc.ICETransport) {
 // lost. Sample its existing binding responses once for the whole grant.
 func (p *Peer) monitorRoundTrips(iceTransport *webrtc.ICETransport) {
 	var replies iceRoundTrips
-	tick := time.NewTicker(iceKeepaliveInterval)
+	// The response may arrive just after a sample. Reading the lightweight
+	// counter halfway through each keepalive interval bounds that delay
+	// without sending more keepalives or collecting full stats more often.
+	tick := time.NewTicker(iceKeepaliveInterval / 2)
 	defer tick.Stop()
+	describe := true
 	for p.lifetime.Err() == nil {
 		stats, ok := iceTransport.GetSelectedCandidatePairStats()
 		now := time.Now()
 		p.noRoundTrip.Store(!replies.healthy(now, stats, ok))
-		if pair, err := iceTransport.GetSelectedCandidatePair(); err == nil && pair != nil {
-			p.selectedTCP.Store(pair.Local.Protocol == webrtc.ICEProtocolTCP)
-			route := p.describeRoute(pair, p.pc.GetStats(), now)
-			p.route.Store(&route)
+		// Start looking before a stalled stream reaches its retry limit.
+		// Two quiet keepalive periods are not a disconnect or a path proof.
+		early := ok && p.CanRoam() && replies.quiet(now)
+		if !p.probeEarly.Swap(early) && early {
+			p.roam.signalReturn()
 		}
+		if describe {
+			if pair, err := iceTransport.GetSelectedCandidatePair(); err == nil && pair != nil {
+				p.selectedTCP.Store(pair.Local.Protocol == webrtc.ICEProtocolTCP)
+				route := p.describeRoute(pair, p.pc.GetStats(), now)
+				p.route.Store(&route)
+			}
+		}
+		describe = !describe
 		select {
 		case <-p.lifetime.Done():
 			return
@@ -50,6 +63,10 @@ type iceRoundTrips struct {
 	local, remote string
 	responses     uint64
 	lastProgress  time.Time
+}
+
+func (r *iceRoundTrips) quiet(now time.Time) bool {
+	return !r.lastProgress.IsZero() && now.Sub(r.lastProgress) >= 2*iceKeepaliveInterval
 }
 
 func (r *iceRoundTrips) healthy(now time.Time, stats webrtc.ICECandidatePairStats, available bool) bool {

@@ -67,14 +67,19 @@ func TestMenuDispatchesActiveReceiptWithoutLaunchingNewControl(t *testing.T) {
 		{command: "/receipt", role: "control", review: true},
 		{command: "/receipt", role: "host", wantMessage: "请在本次授权的控制端查看回执"},
 		{command: "/connect", role: "host", wantMessage: grant.ErrInUse.Error()},
-		{command: "/connect", role: "host", wantedError: errNewWindow},
+		{command: "/connect", role: "", wantedError: errNewWindow},
 	} {
 		in, out := sshMenuInput(t, tc.command+"\n/quit\n")
 		c := &Console{in: in, out: out}
 		s := active.State{ID: "selected", Role: tc.role, Phase: "waiting"}
 		panels, controls := 0, 0
 		err := c.menuWithGrantActions(t.Context(), menuGrantActions{
-			status: func(context.Context, string) (active.State, error) { return s, nil },
+			status: func(context.Context, string) (active.State, error) {
+				if tc.role == "" {
+					return active.State{}, active.ErrInactive
+				}
+				return s, nil
+			},
 			panel: func(_ context.Context, selected active.State, text, review bool) error {
 				panels++
 				if selected != s || text || review != tc.review {
@@ -93,7 +98,7 @@ func TestMenuDispatchesActiveReceiptWithoutLaunchingNewControl(t *testing.T) {
 				return grant.ErrInUse
 			},
 		})
-		if !errors.Is(err, tc.wantedError) || (panels == 1) != (tc.role == "control") || (controls == 1) != (tc.command == "/connect" && tc.role == "host") ||
+		if !errors.Is(err, tc.wantedError) || (panels == 1) != (tc.role == "control") || (controls == 1) != (tc.command == "/connect" && tc.role == "") ||
 			!strings.Contains(out.String(), tc.wantMessage) {
 			t.Fatalf("wrong dispatch for %s/%s: %v / panels=%d / controls=%d / %q", tc.command, tc.role, err, panels, controls, out.String())
 		}

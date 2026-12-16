@@ -1,0 +1,467 @@
+{
+  "version": "0.6.5+multinic.preview.2",
+  "local_date": "2026-12-06",
+  "timezone": "Asia/Singapore",
+  "mac_doctor": {
+    "args": [
+      "doctor",
+      "-require-mapping"
+    ],
+    "exit_code": 0,
+    "output": [
+      "STUN 设置来源 · 默认设置",
+      "网络自检 · STUN stun:stun.cloudflare.com:3478, stun:stun.l.google.com:19302",
+      "UDP 接口 IPv4 2、IPv6 5，TCP 监听候选 7，UDP 映射候选 10",
+      "取得 STUN 映射的网卡 · en0（IPv4 2、IPv6 8）",
+      "  STUN stun.cloudflare.com:3478 · 超时未响应",
+      "  STUN stun.l.google.com:19302 · 超时未响应",
+      "NAT 类型（系统默认 IPv4 出口）· 所有 STUN 服务器都未响应。出站 UDP 可能被封锁，或这些地址在当前网络不可达。",
+      "路由器 UPnP · 未发现（仅使用 STUN / ICE 直连）",
+      "已取得 STUN 映射。与对端的路径在批准回执后验证。"
+    ]
+  },
+  "mac_ice_sdp": [
+    {
+      "candidate_counts": {
+        "en0/v4/host": 1,
+        "en0/v4/srflx": 2,
+        "en0/v6/host": 4,
+        "en0/v6/srflx": 8,
+        "utun7/v4/host": 1,
+        "utun7/v6/host": 1
+      },
+      "scenario": "default-doctor",
+      "tcp_listeners": 7,
+      "total_mapped": 10
+    },
+    {
+      "candidate_counts": {
+        "en0/v4/host": 1,
+        "en0/v4/srflx": 2,
+        "en0/v6/host": 4,
+        "en0/v6/srflx": 8,
+        "utun7/v4/host": 1,
+        "utun7/v6/host": 1
+      },
+      "scenario": "reusable grant SDP before signing",
+      "tcp_listeners": 7,
+      "total_mapped": 10
+    }
+  ],
+  "mac_to_local_lima": {
+    "scope": "native macOS OpenSSH via preview peer to existing OpenSSH in Linux guest default namespace",
+    "stun": "default (both endpoints)",
+    "utc": "2026-12-06T14:43:04.622974+00:00",
+    "mac_sha256": "a04db91b67aa9331e55e6dc0bee5ed92aee9c1575d642e38717dadd6d08af4eb",
+    "linux_sha256": "81c70bdc87c5369c3858c91d6008407600535f49713f383cf135926b25e2fe3b",
+    "vpn_before": "utun7",
+    "mac_signed_answer_udp_mappings": {
+      "en0": {
+        "IPv4": 2,
+        "IPv6": 8
+      },
+      "utun7": {
+        "IPv4": 0,
+        "IPv6": 0
+      }
+    },
+    "signed_reply_approved": true,
+    "elapsed_after_approval_s": 0.464,
+    "mac_route": [
+      "Direct path established (udp host/prflx · en0)."
+    ],
+    "guest_route": [
+      "Direct path established (udp host/host · eth0). Serving one SSH session."
+    ],
+    "ssh_ok": true,
+    "remote_hostname": "lima-device",
+    "vpn_after": "utun7",
+    "temporary_pairing_files_removed": true
+  },
+  "vm_failover_runs": [
+    {
+      "utc": "2026-12-06T14:40:41.486736+00:00",
+      "scope": "two local Lima Linux guests",
+      "original_guest_profile": [
+        "extreme",
+        "nat"
+      ],
+      "independent_guest_paths_ping": {
+        "engineer/eth0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 415ms",
+          "rtt min/avg/max/mdev = 0.294/0.406/0.517/0.091 ms"
+        ],
+        "engineer/ptalt0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 400ms",
+          "rtt min/avg/max/mdev = 130.619/131.957/133.934/1.426 ms"
+        ],
+        "device/eth0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 415ms",
+          "rtt min/avg/max/mdev = 0.344/0.373/0.407/0.025 ms"
+        ],
+        "device/ptback0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 417ms",
+          "rtt min/avg/max/mdev = 130.948/131.945/133.065/0.868 ms"
+        ]
+      },
+      "linux_preview_sha256": "81c70bdc87c5369c3858c91d6008407600535f49713f383cf135926b25e2fe3b",
+      "native_local_and_remote_pty_confirmed": true,
+      "initial_shell_pids": [
+        "186280",
+        "186353",
+        "186419"
+      ],
+      "initial_routes": {
+        "engineer": "udp host/host · eth0 · 备用 ptalt0",
+        "device": "udp host/host · eth0 · 备用 ptback0"
+      },
+      "primary_fault_control_s": 0.051,
+      "primary_cut_shell_reply_s": [
+        10.593,
+        10.364,
+        10.175
+      ],
+      "primary_cut_disconnect_notice_s": [
+        7.354,
+        7.237,
+        6.789
+      ],
+      "primary_cut_recovery_notice_s": [
+        9.369,
+        9.216,
+        8.802
+      ],
+      "backup_status": {
+        "engineer": {
+          "seconds": 8.378,
+          "route": "udp · 换网直连 · ptalt0"
+        },
+        "device": {
+          "seconds": 10.281,
+          "route": "udp · 换网直连 · ptback0"
+        }
+      },
+      "primary_cut_route_history": [
+        [
+          0.18,
+          "engineer",
+          "udp host/host · eth0 · 备用 ptalt0"
+        ],
+        [
+          0.304,
+          "device",
+          "udp host/host · eth0 · 备用 ptback0"
+        ],
+        [
+          6.392,
+          "device",
+          "(no route shown)"
+        ],
+        [
+          6.617,
+          "engineer",
+          "(no route shown)"
+        ],
+        [
+          8.378,
+          "engineer",
+          "udp · 换网直连 · ptalt0"
+        ],
+        [
+          10.281,
+          "device",
+          "udp · 换网直连 · ptback0"
+        ]
+      ],
+      "status_menu_on_backup": {
+        "engineer": "直连路径  udp · 换网直连 · ptalt0",
+        "device": "直连路径  udp · 换网直连 · ptback0"
+      },
+      "primary_cut_packets_bytes_by_nic": {
+        "field-alt-in": [
+          40,
+          6924
+        ],
+        "field-eth-in": [
+          12,
+          1412
+        ],
+        "field-alt-out": [
+          41,
+          4858
+        ],
+        "field-eth-out": [
+          17,
+          3305
+        ]
+      },
+      "primary_only_drop_packets": [
+        26,
+        17
+      ],
+      "shell_pids_on_backup": [
+        "186280",
+        "186353",
+        "186419"
+      ],
+      "both_down_disconnect_notice_s": [
+        8.099,
+        7.969,
+        7.551
+      ],
+      "revoke_hint_visible": [
+        true,
+        true,
+        true
+      ],
+      "both_offline_interval_s": 8.191,
+      "backup_restore_shell_reply_s": [
+        2.277,
+        2.528,
+        2.02
+      ],
+      "backup_restore_notice_s": [
+        1.928,
+        1.77,
+        1.37
+      ],
+      "observed_ssh_messages": [
+        [
+          "网络连接已断开，正在重连…",
+          "如需立即结束授权，可在另一个终端运行 peertty revoke（使用相同的设备身份）。",
+          "直连已恢复。"
+        ],
+        [
+          "网络连接已断开，正在重连…",
+          "如需立即结束授权，可在另一个终端运行 peertty revoke（使用相同的设备身份）。",
+          "直连已恢复。"
+        ],
+        [
+          "网络连接已断开，正在重连…",
+          "如需立即结束授权，可在另一个终端运行 peertty revoke（使用相同的设备身份）。",
+          "直连已恢复。"
+        ]
+      ],
+      "shell_pids_after_full_outage": [
+        "186280",
+        "186353",
+        "186419"
+      ],
+      "same_workers_and_signed_grant": true,
+      "final_routes_on_backup": {
+        "engineer": "udp · 换网直连 · ptalt0",
+        "device": "udp · 换网直连 · ptback0"
+      },
+      "reverse_shell_reply_s": [
+        7.028,
+        7.028,
+        7.028
+      ],
+      "restored_guest_profile": [
+        "extreme",
+        "nat"
+      ],
+      "temporary_interfaces_and_filters_removed": true,
+      "reverse_observed_routes": {
+        "engineer": "tcp host/prflx · eth0",
+        "device": "tcp host/host · eth0"
+      },
+      "harness_note": "Initial return-path assertion parsed only UDP. Both ends reported eth0 using TCP; repeated with transport-independent return check."
+    },
+    {
+      "utc": "2026-12-06T14:42:10.380763+00:00",
+      "scope": "two local Lima Linux guests",
+      "original_guest_profile": [
+        "extreme",
+        "nat"
+      ],
+      "independent_guest_paths_ping": {
+        "engineer/eth0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 414ms",
+          "rtt min/avg/max/mdev = 0.268/0.465/0.583/0.140 ms"
+        ],
+        "engineer/ptalt0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 414ms",
+          "rtt min/avg/max/mdev = 133.805/136.647/139.568/2.353 ms"
+        ],
+        "device/eth0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 411ms",
+          "rtt min/avg/max/mdev = 0.346/0.402/0.442/0.041 ms"
+        ],
+        "device/ptback0": [
+          "3 packets transmitted, 3 received, 0% packet loss, time 411ms",
+          "rtt min/avg/max/mdev = 122.608/124.346/127.386/2.156 ms"
+        ]
+      },
+      "linux_preview_sha256": "81c70bdc87c5369c3858c91d6008407600535f49713f383cf135926b25e2fe3b",
+      "native_local_and_remote_pty_confirmed": true,
+      "initial_shell_pids": [
+        "187415",
+        "187488",
+        "187553"
+      ],
+      "initial_routes": {
+        "engineer": "udp host/host · eth0 · 备用 ptalt0",
+        "device": "udp host/host · eth0 · 备用 ptback0"
+      },
+      "primary_fault_control_s": 0.053,
+      "primary_cut_shell_reply_s": [
+        10.433,
+        10.24,
+        10.044
+      ],
+      "primary_cut_disconnect_notice_s": [
+        7.993,
+        7.766,
+        7.733
+      ],
+      "primary_cut_recovery_notice_s": [
+        9.973,
+        9.785,
+        9.724
+      ],
+      "backup_status": {
+        "device": {
+          "seconds": 9.267,
+          "route": "udp · 换网直连 · ptback0"
+        },
+        "engineer": {
+          "seconds": 9.5,
+          "route": "udp · 换网直连 · ptalt0"
+        }
+      },
+      "primary_cut_route_history": [
+        [
+          0.183,
+          "engineer",
+          "udp host/host · eth0 · 备用 ptalt0"
+        ],
+        [
+          0.314,
+          "device",
+          "udp host/host · eth0 · 备用 ptback0"
+        ],
+        [
+          7.489,
+          "device",
+          "(no route shown)"
+        ],
+        [
+          7.719,
+          "engineer",
+          "(no route shown)"
+        ],
+        [
+          9.267,
+          "device",
+          "udp · 换网直连 · ptback0"
+        ],
+        [
+          9.5,
+          "engineer",
+          "udp · 换网直连 · ptalt0"
+        ]
+      ],
+      "status_menu_on_backup": {
+        "engineer": "直连路径  udp · 换网直连 · ptalt0",
+        "device": "直连路径  udp · 换网直连 · ptback0"
+      },
+      "primary_cut_packets_bytes_by_nic": {
+        "field-alt-in": [
+          33,
+          5565
+        ],
+        "field-eth-in": [
+          10,
+          1266
+        ],
+        "field-alt-out": [
+          34,
+          4087
+        ],
+        "field-eth-out": [
+          17,
+          3305
+        ]
+      },
+      "primary_only_drop_packets": [
+        24,
+        17
+      ],
+      "shell_pids_on_backup": [
+        "187415",
+        "187488",
+        "187553"
+      ],
+      "both_down_disconnect_notice_s": [
+        6.885,
+        6.693,
+        6.628
+      ],
+      "revoke_hint_visible": [
+        true,
+        true,
+        true
+      ],
+      "both_offline_interval_s": 6.982,
+      "backup_restore_shell_reply_s": [
+        0.157,
+        0.157,
+        0.157
+      ],
+      "backup_restore_notice_s": [
+        1.896,
+        1.698,
+        1.631
+      ],
+      "observed_ssh_messages": [
+        [
+          "网络连接已断开，正在重连…",
+          "如需立即结束授权，可在另一个终端运行 peertty revoke（使用相同的设备身份）。",
+          "直连已恢复。"
+        ],
+        [
+          "网络连接已断开，正在重连…",
+          "如需立即结束授权，可在另一个终端运行 peertty revoke（使用相同的设备身份）。",
+          "直连已恢复。"
+        ],
+        [
+          "网络连接已断开，正在重连…",
+          "如需立即结束授权，可在另一个终端运行 peertty revoke（使用相同的设备身份）。",
+          "直连已恢复。"
+        ]
+      ],
+      "shell_pids_after_full_outage": [
+        "187415",
+        "187488",
+        "187553"
+      ],
+      "same_workers_and_signed_grant": true,
+      "final_routes_on_backup": {
+        "engineer": "udp · 换网直连 · ptalt0",
+        "device": "udp · 换网直连 · ptback0"
+      },
+      "reverse_shell_reply_s": [
+        7.354,
+        7.415,
+        7.289
+      ],
+      "reverse_confirmed_routes": {
+        "engineer": "udp · 换网直连 · eth0 · 备用 ptalt0",
+        "device": "udp · 换网直连 · eth0 · 备用 ptback0"
+      },
+      "same_workers_and_signed_grant_after_reverse": true,
+      "field_sequence_complete": true,
+      "restored_guest_profile": [
+        "extreme",
+        "nat"
+      ],
+      "temporary_interfaces_and_filters_removed": true
+    }
+  ],
+  "scope_notes": [
+    "The two controlled guest NICs share the Mac underlay. No host route changes or VPN/Wi-Fi outages were induced.",
+    "Guest standby names intentionally differ. Timings in seconds use the acknowledgement of the guest filter change as zero.",
+    "Lower-priority egress/ingress field counters on the primary can include packets subsequently dropped by the fault rule. Both standby directions and primary drop rules were checked."
+  ]
+}

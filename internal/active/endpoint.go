@@ -15,7 +15,7 @@ import (
 
 // serveControl publishes an authenticated loopback endpoint for the holder of
 // the profile lease. The caller closes it before releasing that lease.
-func serveControl(ctx context.Context, profile string, handle func(*tls.Conn)) (func(), error) {
+func serveControl(ctx context.Context, profile string, elevated bool, handle func(*tls.Conn)) (func(), error) {
 	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		return nil, err
@@ -29,7 +29,7 @@ func serveControl(ctx context.Context, profile string, handle func(*tls.Conn)) (
 		return nil, err
 	}
 	cred := identitystate.RuntimePath(profile, "control.key")
-	if err := identitystate.Replace(cred, key.Seed()); err != nil {
+	if err := identitystate.ReplaceControlKey(cred, key.Seed(), elevated); err != nil {
 		listener.Close()
 		return nil, err
 	}

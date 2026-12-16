@@ -8,6 +8,13 @@ import (
 	"syscall"
 )
 
+func ReplaceControlKey(path string, data []byte, elevated bool) error {
+	if elevated {
+		return os.ErrPermission
+	}
+	return Replace(path, data)
+}
+
 func checkPermissions(path string, info os.FileInfo) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || stat.Uid != uint32(os.Geteuid()) || info.Mode().Perm()&0022 != 0 {

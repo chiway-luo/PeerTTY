@@ -27,6 +27,11 @@ func replayInvitation(t *testing.T, expiry time.Time) (Ticket, PairingCode, stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	offer.Claims.Version = legacyCodeVersion
+	offer, err = sign(host, offer.Claims)
+	if err != nil {
+		t.Fatal(err)
+	}
 	code, err := NewPairingCode()
 	if err != nil {
 		t.Fatal(err)
@@ -128,5 +133,43 @@ func TestInvalidReplayStateFailsClosed(t *testing.T) {
 		if err != nil || string(raw) != data {
 			t.Fatal("replaced unreadable replay state", err)
 		}
+	}
+}
+
+func TestCodeRequirementFollowsSignedVersionBeforeConsumption(t *testing.T) {
+	now := time.Now()
+	profile := filepath.Join(t.TempDir(), "controller")
+	legacy, code, id := replayInvitation(t, now.Add(time.Hour))
+	use := func(offer Ticket, c PairingCode) error {
+		return c.consumeOffer(profile, offer, offer.Sender(), id, now, func() time.Time { return now })
+	}
+	stripped := legacy
+	stripped.PairingProof = nil
+	if use(stripped, "") == nil || use(stripped, code) == nil || use(legacy, "") == nil {
+		t.Fatal("legacy invitation did not require both code and proof")
+	}
+	stripped.Claims.Version = currentVersion
+	if use(stripped, "") == nil {
+		t.Fatal("upgrading a legacy invitation without a new signature bypassed the code")
+	}
+	if err := use(legacy, code); err != nil {
+		t.Fatal("invalid attempt spent legacy invitation", err)
+	}
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer, err := NewLoginOffer(key, "endpoint", "user", nil, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if use(offer, code) == nil {
+		t.Fatal("accepted a code for a new invitation")
+	}
+	if err := use(offer, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := use(offer, ""); !errors.Is(err, ErrOfferUsed) {
+		t.Fatal("replayed invitation", err)
 	}
 }

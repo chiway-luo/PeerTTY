@@ -93,10 +93,7 @@ func TestForegroundControlRequiredBeforeTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixtureCode.Seal(&offer); err != nil {
-		t.Fatal(err)
-	}
-	controller := Config{Profile: filepath.Join(t.TempDir(), "control"), PairingCode: fixtureCode, Foreground: tracker}
+	controller := Config{Profile: filepath.Join(t.TempDir(), "control"), Foreground: tracker}
 	if err := deps.control(t.Context(), controller, offer, nil, nil, nil); !errors.Is(err, down) {
 		t.Fatal("controller lost the control endpoint error", err)
 	}
@@ -165,7 +162,7 @@ func TestHostSessionTransitions(t *testing.T) {
 			if !tc.pair {
 				cfg.Peer = grant.Fingerprint(operator)
 			}
-			err := deps.host(ctx, cfg, time.Minute, 2222, func(ctx context.Context, offer grant.Ticket, code grant.PairingCode) (grant.Ticket, error) {
+			err := deps.host(ctx, cfg, time.Minute, 2222, func(ctx context.Context, offer grant.Ticket) (grant.Ticket, error) {
 				if ctx != peer.ctx || offer.Claims.Recipient != cfg.Peer || offer.Claims.SDP != "local invitation" {
 					t.Fatal("wrong invitation passed to approval")
 				}
@@ -173,9 +170,6 @@ func TestHostSessionTransitions(t *testing.T) {
 					return grant.Ticket{}, err
 				}
 				answer, err := grant.NewAnswer(key, offer, "local reply")
-				if err == nil {
-					err = code.Seal(&answer)
-				}
 				if tc.fail == "cancel at exchange" {
 					cancel()
 				}
@@ -253,11 +247,8 @@ func TestControllerStopsBeforeConnectingOnError(t *testing.T) {
 					return peer.call("run")
 				},
 			}
-			settings := Config{Key: key, PairingCode: fixtureCode, Peer: grant.Fingerprint(hostPub), Profile: filepath.Join(t.TempDir(), "controller")}
+			settings := Config{Key: key, Peer: grant.Fingerprint(hostPub), Profile: filepath.Join(t.TempDir(), "controller")}
 			invitation := offer
-			if err := fixtureCode.Seal(&invitation); err != nil {
-				t.Fatal(err)
-			}
 			if tc.n == 0 {
 				invitation = grant.Ticket{}
 			}
@@ -318,7 +309,7 @@ func TestFileAdaptersPublishAndReportConnectedState(t *testing.T) {
 			hostOptions := HostOptions{
 				Options: Options{Key: host, Peer: grant.Fingerprint(opPub), OfferPath: offerPath, Status: &hostStatus},
 				TTL:     time.Minute, SSHPort: 2222,
-				Approval: func(_ context.Context, code grant.PairingCode) (string, error) {
+				Approval: func(_ context.Context) (string, error) {
 					if mode == "missing reply" {
 						return replyPath, nil
 					}
@@ -328,9 +319,6 @@ func TestFileAdaptersPublishAndReportConnectedState(t *testing.T) {
 					}
 					reply, err := grant.NewAnswer(operator, invite, "local reply")
 					if err != nil {
-						return "", err
-					}
-					if err := code.Seal(&reply); err != nil {
 						return "", err
 					}
 					return replyPath, reply.WriteNew(replyPath)
@@ -354,14 +342,11 @@ func TestFileAdaptersPublishAndReportConnectedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixtureCode.Seal(&invitation); err != nil {
-		t.Fatal(err)
-	}
 	if err := invitation.WriteNew(offerPath); err != nil {
 		t.Fatal(err)
 	}
 	var status bytes.Buffer
-	o := Options{PairingCode: fixtureCode, Key: operator, Peer: grant.Fingerprint(hostPub), Profile: filepath.Join(t.TempDir(), "controller"), OfferPath: offerPath, Status: &status}
+	o := Options{Key: operator, Peer: grant.Fingerprint(hostPub), Profile: filepath.Join(t.TempDir(), "controller"), OfferPath: offerPath, Status: &status}
 	if err := deps.fileConnect(t.Context(), o, replyPath, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -376,9 +361,6 @@ func TestFileAdaptersPublishAndReportConnectedState(t *testing.T) {
 	}
 	newOffer, err := grant.NewOffer(host, grant.Fingerprint(opPub), "new invitation", time.Now().Add(time.Minute))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := fixtureCode.Seal(&newOffer); err != nil {
 		t.Fatal(err)
 	}
 	o.OfferPath = offerPath + ".new"

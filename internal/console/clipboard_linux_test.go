@@ -171,9 +171,6 @@ func checkReceiptClipboard(t *testing.T, reader string, args []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixtureCode.Seal(&receipt); err != nil {
-		t.Fatal(err)
-	}
 	var want bytes.Buffer
 	if err := writeTicketText(&want, receipt); err != nil {
 		t.Fatal(err)

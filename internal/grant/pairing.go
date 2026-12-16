@@ -3,7 +3,6 @@ package grant
 import (
 	"crypto/ed25519"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -11,18 +10,10 @@ import (
 	"time"
 )
 
-// PairingCode is shared out of band for one offer. Only a MAC crosses the
+// PairingCode supports pre-0.6.7 invitations only. Only a MAC crosses the
 // signaling channel. Each proof covers the role and the complete signed ticket,
 // including the DTLS fingerprint, expiry and (in an answer) the offer digest.
 type PairingCode string
-
-func NewPairingCode() (PairingCode, error) {
-	var secret [16]byte
-	if _, err := rand.Read(secret[:]); err != nil {
-		return "", err
-	}
-	return ParsePairingCode(hex.EncodeToString(secret[:]))
-}
 
 func ParsePairingCode(input string) (PairingCode, error) {
 	raw := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(input), "-", ""))
@@ -37,7 +28,7 @@ func (code PairingCode) proof(t Ticket) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t.Claims.Version != currentVersion || len(t.Signature) != ed25519.SignatureSize || (t.Claims.Kind != "offer" && t.Claims.Kind != "answer") {
+	if !t.RequiresPairingCode() || len(t.Signature) != ed25519.SignatureSize || (t.Claims.Kind != "offer" && t.Claims.Kind != "answer") {
 		return nil, errors.New("配对凭证无效，请双方升级后重新发起授权")
 	}
 	mac := hmac.New(sha256.New, []byte(canonical))
@@ -79,5 +70,8 @@ func (code PairingCode) VerifyAnswer(offer, answer Ticket, now time.Time) error 
 	if err := answer.VerifyAnswer(offer, now); err != nil {
 		return err
 	}
-	return code.VerifyProof(answer)
+	if offer.RequiresPairingCode() {
+		return code.VerifyProof(answer)
+	}
+	return nil
 }

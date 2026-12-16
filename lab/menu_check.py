@@ -137,22 +137,24 @@ def cold_fixture(stack, operator, target, control_dir, binary):
     return rootdir + "/peertty", prefix, username, "", public_host
 
 
-def private_endpoint(role):
+def private_endpoint(role, *, lan=None):
+    lan = lan or LAN[role]
     addresses = json.loads(command(role, "ip", "-j", "addr", "show"))
     global_ips = [a["local"] for nic in addresses for a in nic["addr_info"] if a["scope"] == "global"]
     default = json.loads(command(role, "ip", "-j", "-4", "route", "show", "default"))
-    gateway = LAN[role].rpartition(".")[0] + ".1"
-    if global_ips != [LAN[role]] or len(default) != 1 or default[0].get("gateway") != gateway:
+    gateway = lan.rpartition(".")[0] + ".1"
+    if global_ips != [lan] or len(default) != 1 or default[0].get("gateway") != gateway:
         raise RuntimeError(f"{role}: business interface escaped its private LAN")
 
 
-def check_ticket(role, ticket, mode, blocked):
+def check_ticket(role, ticket, mode, blocked, *, lan=None, wan=None):
+    lan, wan = lan or LAN[role], wan or WAN[role]
     sdp = json.loads(ticket)["claims"]["sdp"]
     candidates = [s.split() for s in sdp.splitlines() if s.startswith("a=candidate:")]
     mapped = {c[4] for c in candidates if c[7] == "srflx"}
-    if mapped != (set() if blocked else {WAN[role]}):
+    if mapped != (set() if blocked else {wan}):
         raise RuntimeError(f"{role}: signed ticket has unexpected STUN mappings: {mapped}")
-    if not any(c[7] == "host" and c[4] == LAN[role] for c in candidates):
+    if not any(c[7] == "host" and c[4] == lan for c in candidates):
         raise RuntimeError(f"{role}: private business address missing from signed ticket")
     if any(c[7] == "relay" for c in candidates):
         raise RuntimeError(f"{role}: unexpected relay candidate")
@@ -325,12 +327,21 @@ def grant_snapshot(keys, offer, answer):
 
 
 def check_roaming(guest, windows, dirs, programs, offer, answer, processes, long_outage):
-    roles = ("device", "engineer")
-    keys = {r: f"{dirs[r]}/config/PeerTTY/device.key" for r in roles}
+    keys = {r: f"{dirs[r]}/config/PeerTTY/device.key" for r in ("device", "engineer")}
+    verify_handover(guest, windows, dirs, programs, offer, answer, processes, long_outage, keys, "ptlab")
+    command("device", programs["device"], "revoke", "-key", keys["device"])
+    require_ended(keys, programs)
+    print("revocation after migration ended both workers and refused a new SSH terminal", flush=True)
 
-    def addresses(role):
-        return [a["local"] for nic in json.loads(command(role, "ip", "-j", "-4", "addr"))
-                for a in nic["addr_info"] if a["scope"] == "global"]
+
+def endpoint_addresses(role):
+    return [a["local"] for nic in json.loads(command(role, "ip", "-j", "-4", "addr"))
+            for a in nic["addr_info"] if a["scope"] == "global"]
+
+
+def verify_handover(guest, windows, dirs, programs, offer, answer, processes, long_outage, keys, username,
+                    device_gap=0):
+    roles = ("device", "engineer")
 
     def shell_pid(window):
         window.send("printf 'ROAM_PID=%s\\n' \"$$\"")
@@ -341,13 +352,15 @@ def check_roaming(guest, windows, dirs, programs, offer, answer, processes, long
     if pids[0] == pids[1]:
         raise RuntimeError("expected two independent SSH shells")
     for role, new in zip(roles, ("10.78.2.2", "10.78.1.2")):
-        old = addresses(role)
+        old = endpoint_addresses(role)
         if old != [LAN[role]]:
             raise RuntimeError(f"unexpected original addresses on {role}: {old}")
         guest(role, "roam-cut")
-        if addresses(role):
+        if endpoint_addresses(role):
             raise RuntimeError(f"{role} retained an alternate address before switching")
         pending = None
+        if role == "device" and device_gap:
+            time.sleep(device_gap)
         if role == "engineer":
             # Exceed the established-stream timeout; both old shells must end.
             time.sleep(75 if long_outage else 26)
@@ -361,7 +374,7 @@ def check_roaming(guest, windows, dirs, programs, offer, answer, processes, long
                 pending.expect("网络连接已断开，正在重连", 8)
         joined = time.monotonic()
         guest(role, "roam-join")
-        if addresses(role) != [new] or "dev roam0" not in command(role, "ip", "route", "show", "default"):
+        if endpoint_addresses(role) != [new] or "dev roam0" not in command(role, "ip", "route", "show", "default"):
             raise RuntimeError(f"{role} did not switch to the new network")
         if role == "device":
             if [shell_pid(w) for w in windows] != pids:
@@ -372,10 +385,10 @@ def check_roaming(guest, windows, dirs, programs, offer, answer, processes, long
                 raise RuntimeError("stalled SSH stream unexpectedly exited successfully")
         if pending:
             pending.expect(r"直连已恢复。", 45)
-            pending.expect(r"\nlima-device\r?\nptlab\r?\n", 30)
+            pending.expect(r"\nlima-device\r?\n" + re.escape(username) + r"\r?\n", 30)
             if pending.process.wait(timeout=10):
                 raise RuntimeError("login queued during the long outage failed")
-            print("75s offline: zero terminals on both workers; queued login reached lima-device as ptlab", flush=True)
+            print("75s offline: zero terminals on both workers; queued login reached the original account", flush=True)
         try:
             result = subprocess.run(endpoint("engineer", programs["engineer"], "link", "-key", keys["engineer"],
                 "--", "hostname && id -un && ip -4 -o addr show dev roam0"),
@@ -385,31 +398,53 @@ def check_roaming(guest, windows, dirs, programs, offer, answer, processes, long
                 print(r, command(r, programs[r], "status", "-key", keys[r]),
                       guest(r, "roam-count", stdout=subprocess.PIPE).stdout, flush=True)
             raise
-        if result.returncode or "lima-device" not in result.stdout or "ptlab" not in result.stdout or "10.78.2.2/24" not in result.stdout:
+        if result.returncode or result.stdout.splitlines()[:2] != ["lima-device", username] or "10.78.2.2/24" not in result.stdout:
             raise RuntimeError(f"SSH failed after switching {role}: {result.stdout} {result.stderr}")
         if grant_snapshot(keys, offer, answer) != original:
             raise RuntimeError("worker or signed grant changed during handover")
-        if any("换网直连" not in command(r, programs[r], "status", "-key", keys[r]) for r in roles):
-            raise RuntimeError("both workers must report the authenticated migrated path")
+        wait_migrated(keys, programs)
         counter = guest(role, "roam-count", stdout=subprocess.PIPE).stdout
         if not re.search(r"packets [1-9][0-9]* ", counter):
             raise RuntimeError(f"{role} sent no translated UDP traffic on its new gateway")
         print(f"{role}: {old[0]} -> {new} (WAN 198.18.1.{new.split('.')[2]}); new SSH verified hostname, user and device IP "
               f"in {time.monotonic() - joined:.1f}s after join; both workers and tickets identical", flush=True)
-    command("device", programs["device"], "revoke", "-key", keys["device"])
+
+
+def wait_migrated(keys, programs):
+    # An authenticated data round trip can finish before the next ICE
+    # health sample. Record that lag rather than discarding the first state.
+    ready = time.monotonic()
+    last = None
+    while True:
+        states = {r: command(r, programs[r], "status", "-key", keys[r]) for r in keys}
+        summary = {}
+        for role, state in states.items():
+            phase = state.partition(" · ")[2].partition(" · ")[0]
+            route = next((line for line in state.splitlines() if line.startswith("直连路径")), "no active path")
+            summary[role] = phase, route
+        if summary != last:
+            print(f"after echo +{time.monotonic() - ready:.1f}s {summary}", flush=True)
+            last = summary
+        if all("换网直连" in s and "已连接" in s for s in states.values()):
+            break
+        if time.monotonic() - ready >= 6:
+            raise RuntimeError("both workers must confirm the alternate UDP path")
+        time.sleep(0.3)
+
+
+def require_ended(keys, programs):
     until = time.monotonic() + 15
-    while any("没有有效" not in command(r, programs[r], "status", "-key", keys[r]) for r in roles):
+    while any("没有有效" not in command(r, programs[r], "status", "-key", keys[r]) for r in keys):
         if time.monotonic() >= until:
             raise RuntimeError("revocation failed after both migrations")
         time.sleep(0.3)
     denied = subprocess.run(endpoint("engineer", programs["engineer"], "link", "-key", keys["engineer"], "--", "true"),
                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=12)
-    if denied.returncode == 0 or "没有有效" not in denied.stderr:
+    if denied.returncode == 0 or denied.stdout or "没有有效" not in denied.stderr:
         raise RuntimeError("ended grant opened another terminal")
-    print("revocation after migration ended both workers and refused a new SSH terminal", flush=True)
 
 
-def check_third_identity(operator, target, dirs, programs, stun, username, invitation, pairing_code, approved, host, windows):
+def check_third_identity(operator, target, dirs, programs, stun, username, invitation, approved, host, windows):
     def shell_pids():
         pids = []
         for window in windows:
@@ -432,9 +467,7 @@ def check_third_identity(operator, target, dirs, programs, stun, username, invit
         third = Menu(processes, operator, third_dir, binary,
                      ["menu", "-stun", stun, "-ssh-config", "none", "-no-clipboard"])
         third.expect("❯ ")
-        third.send("1", invitation, "0" * 32)
-        third.expect("配对码与本次凭证不匹配")
-        third.send(pairing_code, username)
+        third.send("1", invitation, username)
         if not approved.get("ssh_login_key"):
             third.send("")  # The independent controller receives no SSH private key.
         reply_path = third.expect(r"回执文件  ([^\r\n]+)\r?\n")[1]
@@ -471,7 +504,7 @@ def check_third_identity(operator, target, dirs, programs, stun, username, invit
     host.expect_connected_terminals("被控端", 2)
     if shell_pids() != original:
         raise RuntimeError("an authorized shell changed during the identity check")
-    print(f"cloned legacy key: wrong pairing code and replacement receipt refused, link exit {result.returncode}, "
+    print(f"cloned legacy key: replacement receipt refused, link exit {result.returncode}, "
           f"0 terminals, no persistent trust; original shell PIDs {', '.join(original)} continued", flush=True)
 
 
@@ -585,7 +618,9 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
                     ("ssh.conf", f"Host *\n BatchMode yes\n StrictHostKeyChecking yes\n UserKnownHostsFile {e}/known_hosts\n")):
                 command(operator, "sh", "-c", 'umask 077; cat > "$1"', "lab", f"{e}/{name}", input=content)
 
-            pairing_code = device.expect(r"一次性配对码\s+([A-F0-9]{8}(?:-[A-F0-9]{8}){3})")[1]
+            invitation = json.loads(offer_json)
+            if invitation["claims"]["version"] != 5 or "pairing_proof" in invitation:
+                raise RuntimeError("expected a signed invitation without a separate code")
             if nat:
                 check_ticket(target, offer_json, mode, outcome == "blocked")
             displayed = device.ticket_text("邀请文本", offer_json)
@@ -598,9 +633,9 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
             if cold:
                 if len(base64.b64decode(json.loads(offer_json)["claims"].get("ssh_host_key", ""))) != 32:
                     raise RuntimeError("expected an offer for single-approval login")
-                control.send(*inputs, pairing_code, "")
+                control.send(*inputs, "")
             else:
-                control.send(*inputs, pairing_code, username, login)
+                control.send(*inputs, username, login)
             answer = control.expect(r"回执文件  ([^\r\n]+)\r?\n")[1]
             transfer(operator, answer, target, f"{d}/received.answer")
             answer_json = command(target, "cat", f"{d}/received.answer")
@@ -701,7 +736,7 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
                     check_tcp_socket(operator, accepting_role, listeners[accepting_role], original_tcp)
             if verify_identity:
                 check_third_identity(operator, target, dirs, programs, STUN[operator] if nat else "none",
-                                     username, displayed, pairing_code, json.loads(answer_json)["claims"], device, (control, other))
+                                     username, displayed, json.loads(answer_json)["claims"], device, (control, other))
             if before_connect:
                 result = command(operator, programs[operator], "link", "-key", key, "--", "ip -4 -o addr show dev roam0")
                 if "10.78.2.2/24" not in result or "换网直连" not in command(operator, programs[operator], "status", "-key", key):
@@ -775,10 +810,10 @@ def check(mode, artifact, cold, ending, delay=0, fallback=False, outcome="open",
                 raise RuntimeError(f"controller menu exited after SSH with status {control.process.returncode}: {details[-12:]}")
             control.send("2", "")
             next_offer = control.expect(r"邀请文件  ([^\r\n]+)\r?\n")[1]
-            next_code = control.expect(r"一次性配对码\s+([A-F0-9]{8}(?:-[A-F0-9]{8}){3})")[1]
             new_claims = json.loads(command(operator, "cat", next_offer))["claims"]
-            if next_code == pairing_code or new_claims["issuer"] == json.loads(answer_json)["claims"]["issuer"]:
-                raise RuntimeError("new grant reused the code or session signer")
+            if (new_claims["session"] == invitation["claims"]["session"] or
+                    new_claims["issuer"] == json.loads(answer_json)["claims"]["issuer"]):
+                raise RuntimeError("new grant reused the session ID or signer")
             control.send(reply)
             control.expect("回执无效")
             control.send("q")

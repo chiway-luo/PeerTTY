@@ -31,6 +31,11 @@ function Test-Installation($version) {
     $env:Path = "$processPath;$userPath"
     if ((Get-Command peertty.exe).Source -ne $binary) { throw 'The command resolves to a different file.' }
     if ((& peertty.exe --version) -ne "PeerTTY $version") { throw 'Unexpected binary version.' }
+    $info = (Get-Item -LiteralPath $binary).VersionInfo
+    if ($info.ProductName -ne 'PeerTTY' -or $info.OriginalFilename -ne 'peertty.exe' -or
+        $info.ProductVersion -ne "$version" -or $info.FileVersion -ne "$version") {
+        throw "Unexpected PeerTTY version resource for $version."
+    }
     if (-not (Test-Path $link)) { throw 'Start menu shortcut missing.' }
     $shell = New-Object -ComObject WScript.Shell
     if ($shell.CreateShortcut($link).TargetPath -ne $binary) { throw 'Shortcut target differs from the installed executable.' }

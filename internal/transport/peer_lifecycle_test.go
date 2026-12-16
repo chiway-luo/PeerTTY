@@ -209,7 +209,7 @@ func TestReusablePeerMigrationLifecycle(t *testing.T) {
 	}
 	defer other.close()
 	key := base64.RawStdEncoding.EncodeToString(other.key.PublicKey().Bytes())
-	p.roam.setRemote(key, true, nil)
+	p.roam.setRemote(remoteICE{roamKey: key}, true)
 	if p.CanRoam() || p.Migrated() {
 		t.Fatal("unbound grant claimed roaming or a migrated route")
 	}

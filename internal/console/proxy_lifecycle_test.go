@@ -27,7 +27,8 @@ func TestLegacyProxyStopsBeforeConnectingOnLocalHandoffFailures(t *testing.T) {
 		{"duplicate worker", "worker-busy", ""},
 		{"owner menu already closed", "menu-ended", "发起连接的终端已关闭"},
 		{"local identity already active", "identity-busy", ""},
-		{"private pairing handoff unavailable", "identity-missing", ""},
+		{"legacy code file missing", "code-missing", ""},
+		{"legacy code consumed before network checks", "legacy-code", "STUN 地址"},
 		{"invitation unreadable", "offer-unreadable", ""},
 		{"network config refused before opening sockets", "network-config", "STUN 地址"},
 	} {
@@ -39,10 +40,8 @@ func TestLegacyProxyStopsBeforeConnectingOnLocalHandoffFailures(t *testing.T) {
 			}
 			h := handoff{Key: filepath.Join(dir, "device"), Peer: grant.Fingerprint(hostPub),
 				Offer: filepath.Join(dir, "invitation"), Answer: filepath.Join(dir, "receipt"), STUN: "invalid fixture value"}
-			if tc.stage != "identity-missing" {
-				if _, err := grant.NewIdentity(h.Key); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := grant.NewIdentity(h.Key); err != nil {
+				t.Fatal(err)
 			}
 			if tc.stage == "offer-unreadable" {
 				if err := os.WriteFile(h.Offer, []byte("incomplete local invitation"), 0600); err != nil {
@@ -53,10 +52,10 @@ func TestLegacyProxyStopsBeforeConnectingOnLocalHandoffFailures(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := fixtureCode.Seal(&offer); err != nil {
-					t.Fatal(err)
+				if tc.stage == "code-missing" || tc.stage == "legacy-code" {
+					offer = legacyInvitation(t, offer, hostKey)
 				}
-				if tc.stage != "identity-missing" {
+				if tc.stage == "legacy-code" {
 					if err := os.WriteFile(h.Offer+".pair", []byte(fixtureCode), 0600); err != nil {
 						t.Fatal(err)
 					}
@@ -120,9 +119,13 @@ func TestLegacyProxyStopsBeforeConnectingOnLocalHandoffFailures(t *testing.T) {
 				if !errors.Is(err, grant.ErrInUse) {
 					t.Fatalf("lost identity contention: %v", err)
 				}
-			case "identity-missing":
-				if !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("lost missing identity error: %v", err)
+			case "code-missing":
+				if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), ".pair") {
+					t.Fatalf("lost missing code error: %v", err)
+				}
+			case "legacy-code":
+				if _, err := os.Stat(h.Offer + ".pair"); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("legacy code file still present: %v", err)
 				}
 			case "offer-unreadable":
 				var syntax *json.SyntaxError
@@ -140,7 +143,7 @@ func TestLegacyProxyStopsBeforeConnectingOnLocalHandoffFailures(t *testing.T) {
 				}
 				_ = lock.Close()
 			}
-			if tc.stage != "identity-busy" && tc.stage != "identity-missing" {
+			if tc.stage != "identity-busy" {
 				lock, err := grant.LeaseIdentity(identity)
 				if err != nil {
 					t.Fatalf("identity lock was not released: %v", err)

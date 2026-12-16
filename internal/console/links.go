@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"peertty/internal/active"
 	"peertty/internal/localssh"
 )
@@ -58,6 +60,11 @@ func printStatus(out io.Writer, s active.State) {
 	fmt.Fprintf(out, "%s · %s · %d 个终端 · %s 到期（剩余 %s）\n", roleNames[s.Role], phaseName(s), s.Terminals, s.Deadline.Local().Format("01-02 15:04"), s.TimeLeft().Round(time.Second))
 	if s.OneShot {
 		fmt.Fprintln(out, "单次前台会话 · peertty revoke 撤销")
+	}
+	if s.Builtin && s.Elevated {
+		fmt.Fprintln(out, "内置 SSH · 管理员权限")
+	} else if s.Builtin {
+		fmt.Fprintln(out, "内置 SSH · 当前账号")
 	}
 	showDeviceName(out, "对端", s.Device)
 	if s.Route != "" {
@@ -300,11 +307,38 @@ func linkSSHWithStatus(ctx context.Context, key string, s active.State, in *os.F
 	if err != nil {
 		return err
 	}
-	ssh, err := localssh.ClientPath()
-	if err != nil {
-		return err
+	tty := len(command.Args) == 0 || command.TTY
+	if tty && os.Getenv("TERM") != "dumb" {
+		if f, ok := out.(*os.File); ok && terminalFile(f) {
+			if restore := enableScreenOutput(f); restore != nil {
+				defer restore()
+				defer fmt.Fprint(f, disableFocus)
+			}
+		}
 	}
-	cmd := exec.CommandContext(ctx, ssh, sshArgs(exe, "_link-proxy", s, command)...)
+	var cmd *exec.Cmd
+	if s.Builtin {
+		mode := "exec"
+		if tty {
+			mode = "tty"
+			// Restore the parent's terminal even if its child is force-closed.
+			if in != nil && term.IsTerminal(int(in.Fd())) {
+				fd := int(in.Fd())
+				saved, err := term.GetState(fd)
+				if err != nil {
+					return err
+				}
+				defer func() { result = errors.Join(result, term.Restore(fd, saved)) }()
+			}
+		}
+		cmd = exec.CommandContext(ctx, exe, append([]string{BuiltinLinkCommand, mode}, command.Args...)...)
+	} else {
+		ssh, err := localssh.ClientPath()
+		if err != nil {
+			return err
+		}
+		cmd = exec.CommandContext(ctx, ssh, sshArgs(exe, "_link-proxy", s, command)...)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, diag
 	cmd.Env = append(os.Environ(), programEnv+"="+exe, "PEERTTY_LINK_KEY="+key, "PEERTTY_LINK_ID="+s.ID)
 	restore, err := keepSSHInput(in)
@@ -314,7 +348,7 @@ func linkSSHWithStatus(ctx context.Context, key string, s active.State, in *os.F
 	defer func() { result = errors.Join(result, restore()) }()
 	// Files include redirected diagnostics and PTY hosts. All CLI entry
 	// points pass one, and os.File supports writes alongside the SSH child.
-	if _, ok := diag.(*os.File); ok && (len(command.Args) == 0 || command.TTY) {
+	if _, ok := diag.(*os.File); ok && tty {
 		watch, stop := context.WithCancel(ctx)
 		tick := time.NewTicker(time.Second)
 		done := make(chan struct{})

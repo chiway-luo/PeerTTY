@@ -325,7 +325,10 @@ func exerciseSharedPeer(t *testing.T, ttl time.Duration) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	controlOpts := Options{Role: "control", Key: operator, Offer: offer, PairingCode: a.PairingCode, User: "fixture"}
+	if a.PairingCode != "" || offer.RequiresPairingCode() || len(offer.PairingProof) != 0 {
+		t.Fatal("new grant requested a separate code")
+	}
+	controlOpts := Options{Role: "control", Key: operator, Offer: offer, User: "fixture"}
 	t.Setenv("PEERTTY_ACTIVE_MAIN_FIXTURE", "1")
 	controller, err := Start(ctx, controlOpts)
 	if err != nil {
@@ -456,8 +459,6 @@ func exerciseSharedPeer(t *testing.T, ttl time.Duration) {
 		t.Fatal(err)
 	}
 }
-
-const fixtureCode grant.PairingCode = "00000000-11111111-22222222-33333333"
 
 func writeTestIPCKey(t *testing.T, path string) ed25519.PrivateKey {
 	t.Helper()

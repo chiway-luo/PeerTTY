@@ -264,9 +264,6 @@ func TestMenuUsesIdentityInInvitation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixtureCode.Seal(&offer); err != nil {
-		t.Fatal(err)
-	}
 	var invitation strings.Builder
 	if err = writeTicketText(&invitation, offer); err != nil {
 		t.Fatal(err)
@@ -284,19 +281,16 @@ func TestMenuUsesIdentityInInvitation(t *testing.T) {
 	go func() { done <- Run(ctx, Settings{StateDir: dir, TTL: time.Minute, SSHPort: 22}, in, log) }()
 
 	// Try a bracketed menu paste, then an invitation at the role prompt.
-	fmt.Fprint(keys, pasteStart, invitation.String(), pasteEnd, "\n", fixtureCode, "\n\nq\n1\n", invitation.String(), fixtureCode, "\nother-user\nq\n")
-	// A targeted v1 invitation is accepted only by its named recipient.
+	fmt.Fprint(keys, pasteStart, invitation.String(), pasteEnd, "\n\nq\n1\n", invitation.String(), "other-user\nq\n")
+	// A targeted invitation is accepted only by its named recipient.
 	old, err := grant.NewOffer(host, self, "legacy", time.Now().Add(time.Minute))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := fixtureCode.Seal(&old); err != nil {
 		t.Fatal(err)
 	}
 	if err = writeTicketText(keys, old); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprint(keys, fixtureCode, "\nq\n")
+	fmt.Fprint(keys, "q\n")
 	offer.Claims.SDP += "tampered"
 	if err = writeTicketText(keys, offer); err != nil {
 		t.Fatal(err)

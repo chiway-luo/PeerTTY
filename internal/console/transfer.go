@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
 	"peertty/internal/active"
+	"peertty/internal/builtinssh"
 	"peertty/internal/localssh"
 )
 
@@ -127,23 +129,33 @@ func sftpArgs(exe string, s active.State, extra []string) ([]string, error) {
 	return append(args, "--", s.User+"@"+s.Alias), nil
 }
 
-// Copy transfers files over the active PeerTTY grant using native OpenSSH scp.
+// Copy transfers files using the client selected at approval.
 // Remote paths are prefixed with ":" (for example ":/var/log/app.log" or "remote:/tmp/file").
 func Copy(ctx context.Context, key string, in *os.File, out, diag io.Writer, recursive bool, paths []string) error {
 	s, err := resolveTransferGrant(ctx, key, diag)
 	if err != nil {
 		return err
 	}
+	if s.Builtin {
+		return withBuiltin(ctx, key, s, func(client *ssh.Client) error {
+			return builtinssh.Copy(ctx, client, recursive, paths)
+		})
+	}
 	return runTransfer(ctx, key, s, in, out, diag, "scp", func(exe string) ([]string, error) {
 		return scpArgs(exe, s, recursive, paths)
 	}, (*exec.Cmd).Run)
 }
 
-// SFTP launches an interactive native OpenSSH sftp session over the active grant.
+// SFTP opens an interactive or batch session over the active grant.
 func SFTP(ctx context.Context, key string, in *os.File, out, diag io.Writer, extra []string) error {
 	s, err := resolveTransferGrant(ctx, key, diag)
 	if err != nil {
 		return err
+	}
+	if s.Builtin {
+		return withBuiltin(ctx, key, s, func(client *ssh.Client) error {
+			return builtinssh.SFTP(ctx, client, in, out, diag, extra)
+		})
 	}
 	return runTransfer(ctx, key, s, in, out, diag, "sftp", func(exe string) ([]string, error) {
 		return sftpArgs(exe, s, extra)

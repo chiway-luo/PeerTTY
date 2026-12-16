@@ -20,6 +20,9 @@ import (
 // datagrams. Opposite directions use distinct keys and monotonically increasing
 // nonces. There is no recoverable key on disk when the grant ends.
 const roamAttribute = "x-peertty-roam-v1"
+const returnAttribute = "x-peertty-return-v4"
+const returnPairAttribute = "x-peertty-return-pair"
+const returnBundleAttribute = "x-peertty-return-bundle"
 const roamMagic = "\xf9PT\x01"
 const (
 	pathChallenge byte = 1
@@ -28,6 +31,9 @@ const (
 	// A standby proof alone must never redirect traffic on either end.
 	// Peers without this optional frame ignore it and still use ICE.
 	pathStandbyCheck byte = 4
+	// A fresh IPv4 mapping follows the challenge. With a signed opt-in
+	// the last two bytes are a second port on that same public address.
+	pathReturnCheck byte = 5
 )
 
 type roamCipher struct {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"peertty/internal/grant"
 )
@@ -124,6 +125,16 @@ func (t *Console) submitEntry() {
 	t.clearPage()
 }
 
+// A final focus event can already be in the input queue when the menu
+// regains the terminal. Consume only a complete report, never read ahead
+// into the next prompt or the SSH stream.
+func trimFocusReport(b []byte) []byte {
+	if n := len(b); n >= 3 && b[n-3] == '\x1b' && b[n-2] == '[' && (b[n-1] == 'I' || b[n-1] == 'O') {
+		return b[:n-3]
+	}
+	return b
+}
+
 func readLine(in io.Reader) (string, error) {
 	// Stay in the terminal's regular line mode. A bracketed paste is one entry
 	// even when it contains newlines. Leave everything after Enter for the next
@@ -141,6 +152,9 @@ func readLine(in io.Reader) (string, error) {
 			}
 			if len(data) < maxPaste+len(pasteStart)+len(pasteEnd) {
 				data = append(data, c)
+				if !framed || closed {
+					data = trimFocusReport(data)
+				}
 			} else {
 				overflow = true
 			}
@@ -179,15 +193,22 @@ func readLine(in io.Reader) (string, error) {
 }
 
 func (t *Console) ask(ctx context.Context, prompt string) (string, error) {
+	return t.askRefreshing(ctx, prompt, nil, nil)
+}
+
+func (t *Console) askRefreshing(ctx context.Context, prompt string, tick <-chan time.Time, refresh func()) (string, error) {
+	fmt.Fprint(t.pageOut(), prompt)
 	for {
-		fmt.Fprint(t.pageOut(), prompt)
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
+		case <-tick:
+			refresh()
 		case value := <-t.next():
 			t.submitEntry()
 			if _, ok := value.err.(inputIssue); ok {
 				t.notice("33", "!", value.err.Error())
+				fmt.Fprint(t.pageOut(), prompt)
 				continue
 			}
 			return value.text, value.err

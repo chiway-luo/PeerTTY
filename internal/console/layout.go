@@ -154,11 +154,16 @@ func (v terminalView) hero(version, system string, port int, status string) stri
 	}
 	title := v.bold("点对点远程终端")
 	portLabel := "SSH 端口 " + strconv.Itoa(port)
+	sshDetail := v.muted(padCells("SSH 端口", 10)) + strconv.Itoa(port)
+	if port == 0 {
+		portLabel = "内置 SSH"
+		sshDetail = v.muted(padCells("终端", 10)) + portLabel
+	}
 	if icon := v.brandIcon(); len(icon) > 0 {
 		top := v.rule(v.muted("╭"), v.muted("╮"))
 		bottom := v.rule(v.muted("╰"), v.muted("╯"))
 		labels := [3]string{v.accent("PeerTTY"), title, v.muted(version)}
-		details := [3]string{status, v.muted(padCells("本机", 10)) + system, v.muted(padCells("SSH 端口", 10)) + strconv.Itoa(port)}
+		details := [3]string{status, v.muted(padCells("本机", 10)) + system, sshDetail}
 		wide := v.width >= 66
 		if !wide {
 			top = v.rule(v.muted("╭─ ")+ansi.Truncate(brand, v.width-6, "…")+" ", v.muted("─╮"))

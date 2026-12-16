@@ -90,14 +90,15 @@ func TestMenuReturnsToPromptAfterLocalHostAndDoctorErrors(t *testing.T) {
 	if err := os.WriteFile(key+".active", []byte("unavailable"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	in, out := sshMenuInput(t, "/host\n/doctor\n/quit\n")
+	in, out := sshMenuInput(t, "/host\n/connect\n/doctor\n/quit\n")
 	c := Console{Settings: Settings{KeyPath: key, STUN: "invalid fixture value"}, in: in, out: out}
 	if err := c.menu(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	output := out.String()
-	if strings.Count(output, "操作结束") != 2 || !strings.Contains(output, "STUN 地址") || !strings.Contains(output, "不能读取本机授权状态") {
-		t.Fatalf("expected both local errors and a clean exit: %q", output)
+	if strings.Count(output, "操作结束") != 3 || !strings.Contains(output, "STUN 地址") ||
+		strings.Count(output, "不能读取本机授权状态") < 2 || strings.Contains(output, "邀请文件路径") {
+		t.Fatalf("status errors must not prompt for an invitation: %q", output)
 	}
 }
 

@@ -34,9 +34,6 @@ func TestWorkerRequestStateMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixtureCode.Seal(&answer); err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name, role, phase, op, id, wantErr          string
 		answer                                      *grant.Ticket
@@ -63,7 +60,7 @@ func TestWorkerRequestStateMachine(t *testing.T) {
 			if tc.canceled {
 				cancel()
 			}
-			w := &worker{state: State{PairingCode: fixtureCode, ID: "current", Role: tc.role, Phase: tc.phase, RequireScoped: tc.scoped}, offer: offer,
+			w := &worker{state: State{ID: "current", Role: tc.role, Phase: tc.phase, RequireScoped: tc.scoped}, offer: offer,
 				approval: make(chan grant.Ticket, 1), stopping: tc.stopping}
 			state, _, _, err := w.acceptRequest(ctx, request{ID: tc.id, Op: tc.op, Answer: tc.answer}, now)
 			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
@@ -319,11 +316,8 @@ func TestControlBootstrapValidatesHostBeforeClaimingIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := fixtureCode.Seal(&offer); err != nil {
-				t.Fatal(err)
-			}
 			var in, out bytes.Buffer
-			if err := send(&in, Options{Role: "control", Key: key, Offer: offer, PairingCode: fixtureCode, STUN: "none"}); err != nil {
+			if err := send(&in, Options{Role: "control", Key: key, Offer: offer, STUN: "none"}); err != nil {
 				t.Fatal(err)
 			}
 			err = Serve(t.Context(), &in, &out)

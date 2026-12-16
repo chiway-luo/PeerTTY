@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +37,9 @@ type State struct {
 	Terminals                                            int
 	OneShot                                              bool `json:",omitempty"`
 	RequireScoped                                        bool
-	PairingCode                                          grant.PairingCode // Host only, available to its menu over loopback mTLS.
+	Builtin                                              bool              `json:",omitempty"`
+	Elevated                                             bool              `json:",omitempty"` // Local host worker's token, never a peer claim.
+	PairingCode                                          grant.PairingCode `json:",omitempty"` // Only populated by a legacy host process.
 	// Local OpenSSH options for the authorized controller, sent only over local mTLS.
 	Alias, Identity, KnownHosts, SSHConfig string
 }
@@ -205,6 +208,9 @@ func call(ctx context.Context, keyPath string, req request) (*tls.Conn, State, e
 	cfg, err := cachedLocalTLS(identitystate.RuntimePath(keyPath, "control.key"))
 	if err != nil {
 		raw.Close()
+		if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) {
+			err = fmt.Errorf("无法读取本机授权凭据。如由管理员启动，请用管理员窗口管理本次授权: %w", err)
+		}
 		return nil, st, discoveryError(keyPath, err)
 	}
 	c := tls.Client(raw, cfg)

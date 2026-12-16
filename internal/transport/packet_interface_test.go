@@ -47,7 +47,7 @@ func TestWildcardUDPReportsActualReceivingInterface(t *testing.T) {
 			}
 			a, b := roamingPair(t, t.Context())
 			b.logical = wirePath{&roamSocket{}, netip.MustParseAddrPort("192.0.2.1:4321")}
-			path := wirePath{&roamSocket{}, netip.MustParseAddrPort("192.0.2.2:4321")}
+			path := wirePath{&roamSocket{}, normalizeAddrPort(s.LocalAddr().(*net.UDPAddr).AddrPort())}
 			p := &Peer{roam: b}
 			prove := func(standby bool) {
 				ch := routeChallenge{issued: time.Now(), standbyOnly: standby}
@@ -59,7 +59,8 @@ func TestWildcardUDPReportsActualReceivingInterface(t *testing.T) {
 				t.Fatal("standby receipt changed the displayed primary")
 			}
 			prove(false)
-			if got := p.Route(); got != "udp · 换网直连 · "+nic.Name {
+			family := map[string]string{"udp4": "IPv4", "udp6": "IPv6"}[network]
+			if got := p.Route(); got != "udp · 换网直连 · "+family+" · "+nic.Name {
 				t.Errorf("confirmed route %q", got)
 			}
 			b.receiveOn(path, []byte("unverified"), 0)

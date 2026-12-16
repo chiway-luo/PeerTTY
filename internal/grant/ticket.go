@@ -13,9 +13,11 @@ import (
 )
 
 const (
-	MaxTTL         = 24 * time.Hour
-	MaxTicketSize  = 128 * 1024
-	currentVersion = 4
+	MaxTTL            = 24 * time.Hour
+	MaxTicketSize     = 128 * 1024
+	legacyCodeVersion = 4
+	currentVersion    = 5
+	builtinVersion    = 6 // Both halves must pin the grant's SSH keys.
 )
 
 var errTicketLifetime = errors.New("凭证已过期或有效期超出允许范围")
@@ -42,15 +44,22 @@ type Ticket struct {
 	Claims           Claims `json:"claims"`
 	Signature        []byte `json:"signature"`
 	ProfileSignature []byte `json:"profile_signature,omitempty"`
-	PairingProof     []byte `json:"pairing_proof"`
+	PairingProof     []byte `json:"pairing_proof,omitempty"`
 	// Presentation capability outside the signed claims. Older readers ignore it.
 	// Only a host advertising this bit can receive a compressed text reply.
 	CompactReply bool `json:"compact_reply,omitempty"`
 }
 
 func (t Ticket) Deadline() time.Time { return time.UnixMilli(t.Claims.ExpiresMS) }
-func (t Ticket) Reusable() bool      { return t.Claims.Version == currentVersion && !t.Claims.OneShot }
-func (t Ticket) Pinned() bool        { return len(t.Claims.ProfileKey) != 0 }
+
+// The signed version selects the authentication rules. Missing proof on a v4
+// ticket must never be interpreted as a v5 invitation.
+func (t Ticket) RequiresPairingCode() bool { return t.Claims.Version == legacyCodeVersion }
+func (t Ticket) BuiltinSSH() bool          { return t.Claims.Version == builtinVersion }
+func (t Ticket) Reusable() bool {
+	return (t.Claims.Version == currentVersion || t.RequiresPairingCode() || t.BuiltinSSH()) && !t.Claims.OneShot
+}
+func (t Ticket) Pinned() bool { return len(t.Claims.ProfileKey) != 0 }
 
 // Sender is the additional profile pin when explicitly requested by a CLI
 // caller. Issuer always identifies the key that signed this single exchange.
@@ -65,24 +74,28 @@ func NewOffer(key ed25519.PrivateKey, recipient, sdp string, deadline time.Time)
 	if !ValidFingerprint(recipient) {
 		return Ticket{}, errors.New("invalid recipient fingerprint")
 	}
-	return newOffer(key, true, recipient, sdp, "", nil, deadline)
+	return newOffer(key, currentVersion, true, recipient, sdp, "", nil, deadline)
 }
 
 // NewPairingOffer lets the host select the controller by approving its signed reply.
 func NewPairingOffer(key ed25519.PrivateKey, sdp, sshUser string, deadline time.Time) (Ticket, error) {
-	return newOffer(key, true, "", sdp, sshUser, nil, deadline)
+	return newOffer(key, currentVersion, true, "", sdp, sshUser, nil, deadline)
 }
 
 func NewLoginOffer(key ed25519.PrivateKey, sdp, sshUser string, host ed25519.PublicKey, deadline time.Time) (Ticket, error) {
-	return newOffer(key, false, "", sdp, sshUser, host, deadline)
+	return newOffer(key, currentVersion, false, "", sdp, sshUser, host, deadline)
 }
 
-func newOffer(key ed25519.PrivateKey, oneShot bool, recipient, sdp, sshUser string, host ed25519.PublicKey, deadline time.Time) (Ticket, error) {
+func NewBuiltinOffer(key ed25519.PrivateKey, sdp, sshUser string, host ed25519.PublicKey, deadline time.Time) (Ticket, error) {
+	return newOffer(key, builtinVersion, false, "", sdp, sshUser, host, deadline)
+}
+
+func newOffer(key ed25519.PrivateKey, version int, oneShot bool, recipient, sdp, sshUser string, host ed25519.PublicKey, deadline time.Time) (Ticket, error) {
 	var nonce [32]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return Ticket{}, err
 	}
-	claims := Claims{Version: currentVersion, OneShot: oneShot, Kind: "offer", Session: hex.EncodeToString(nonce[:]),
+	claims := Claims{Version: version, OneShot: oneShot, Kind: "offer", Session: hex.EncodeToString(nonce[:]),
 		ExpiresMS: deadline.UnixMilli(), Recipient: recipient, SDP: sdp, SSHUser: sshUser, SSHHostKey: host}
 	if recipient != "" {
 		return signPinned(key, claims)
@@ -110,7 +123,6 @@ func NewLoginAnswer(key ed25519.PrivateKey, offer Ticket, sdp string, login ed25
 }
 
 // An optional pre-existing profile key endorses a fresh session signature.
-// Copying that profile still does not supply the out-of-band pairing code.
 func signPinned(profile ed25519.PrivateKey, claims Claims) (Ticket, error) {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -119,13 +131,13 @@ func signPinned(profile ed25519.PrivateKey, claims Claims) (Ticket, error) {
 	claims.ProfileKey = profile.Public().(ed25519.PublicKey)
 	t, err := sign(key, claims)
 	if err == nil {
-		t.ProfileSignature = ed25519.Sign(profile, profileMessage(t.Signature))
+		t.ProfileSignature = ed25519.Sign(profile, profileMessage(t.Claims.Version, t.Signature))
 	}
 	return t, err
 }
 
-func profileMessage(signature []byte) []byte {
-	return append([]byte("PeerTTY optional profile endorsement v4\x00"), signature...)
+func profileMessage(version int, signature []byte) []byte {
+	return append([]byte(fmt.Sprintf("PeerTTY optional profile endorsement v%d\x00", version)), signature...)
 }
 
 func sign(key ed25519.PrivateKey, claims Claims) (Ticket, error) {
@@ -139,8 +151,12 @@ func sign(key ed25519.PrivateKey, claims Claims) (Ticket, error) {
 }
 
 func signingBytes(c Claims) ([]byte, error) {
-	if c.Version != currentVersion {
+	if c.Version != currentVersion && c.Version != legacyCodeVersion && c.Version != builtinVersion {
 		return nil, errors.New("不支持的 PeerTTY 凭证版本，请双方升级并重新配对")
+	}
+	if c.Version == builtinVersion && (c.OneShot || c.Kind == "offer" && len(c.SSHHostKey) == 0 ||
+		c.Kind == "answer" && len(c.SSHLoginKey) == 0) {
+		return nil, errors.New("内置 SSH 仅允许使用本次授权的临时密钥")
 	}
 	if len(c.ProfileKey) != 0 && (!c.OneShot || len(c.ProfileKey) != ed25519.PublicKeySize) {
 		return nil, errors.New("附加设备公钥无效")
@@ -223,6 +239,9 @@ func (t Ticket) VerifyAnswer(offer Ticket, now time.Time) error {
 
 func (t Ticket) verify(kind, sender, recipient string, now time.Time) error {
 	c := t.Claims
+	if !t.RequiresPairingCode() && len(t.PairingProof) != 0 {
+		return errors.New("当前凭证含有不适用的旧版配对证明")
+	}
 	if c.Kind != kind {
 		if kind == "offer" {
 			return errors.New("需要的是一份 PeerTTY 邀请，而不是回执")
@@ -243,7 +262,7 @@ func (t Ticket) verify(kind, sender, recipient string, now time.Time) error {
 	if !ed25519.Verify(c.Issuer, payload, t.Signature) {
 		return errors.New("凭证签名校验失败，内容可能被篡改或复制不完整")
 	}
-	if t.Pinned() && !ed25519.Verify(c.ProfileKey, profileMessage(t.Signature), t.ProfileSignature) {
+	if t.Pinned() && !ed25519.Verify(c.ProfileKey, profileMessage(t.Claims.Version, t.Signature), t.ProfileSignature) {
 		return errors.New("附加设备签名校验失败")
 	}
 	life := t.Deadline().Sub(now)

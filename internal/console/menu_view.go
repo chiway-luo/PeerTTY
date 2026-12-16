@@ -230,7 +230,7 @@ func (v terminalView) status(s active.State, err error) string {
 }
 
 func grantFactsChanged(s, last active.State) bool {
-	return s.Terminals != last.Terminals || s.Device != last.Device || s.Route != last.Route ||
+	return s.Terminals != last.Terminals || s.Device != last.Device || s.Route != last.Route || s.Elevated != last.Elevated ||
 		!s.Deadline.Equal(last.Deadline) || s.Note != last.Note
 }
 
@@ -241,6 +241,9 @@ func (v terminalView) grantFacts(s active.State, inline bool) string {
 			value = ansi.Truncate(value, max(1, v.width-10), "…")
 		}
 		fmt.Fprintln(&b, v.margin+v.muted(padCells(name, 10))+value)
+	}
+	if s.Builtin && s.Elevated {
+		field("内置 SSH", v.ink("1;33", "管理员权限"))
 	}
 	if validDeviceName(s.Device) {
 		field("对端设备", s.Device)

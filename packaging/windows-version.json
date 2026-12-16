@@ -1,0 +1,18 @@
+{
+  "RT_VERSION": {
+    "#1": {
+      "0409": {
+        "info": {
+          "0409": {
+            "CompanyName": "PeerTTY Project",
+            "FileDescription": "PeerTTY SSH client and host",
+            "InternalName": "peertty",
+            "OriginalFilename": "peertty.exe",
+            "ProductName": "PeerTTY",
+            "LegalCopyright": "Copyright 2026 The PeerTTY Authors"
+          }
+        }
+      }
+    }
+  }
+}

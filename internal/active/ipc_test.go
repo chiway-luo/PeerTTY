@@ -251,10 +251,7 @@ func TestWorkerAcceptsOneApprovalForTheCurrentGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixtureCode.Seal(&answer); err != nil {
-		t.Fatal(err)
-	}
-	w := worker{offer: offer, state: State{PairingCode: fixtureCode, ID: "current", Role: "host", Phase: "waiting"}, approval: make(chan grant.Ticket, 1)}
+	w := worker{offer: offer, state: State{ID: "current", Role: "host", Phase: "waiting"}, approval: make(chan grant.Ticket, 1)}
 	revoked := false
 	callWorker := func(req request) reply {
 		t.Helper()

@@ -1,0 +1,1034 @@
+{
+  "date_local": "2026-12-14",
+  "timezone": "Asia/Singapore",
+  "preview": "PeerTTY 0.6.5+multinic.preview.3",
+  "sha256": {
+    "peertty-darwin-amd64": "b48724cb378b63ed8cf944c5761b74e551d3e76c14720a8544420d2eed2728e2",
+    "peertty-darwin-arm64": "eb6f7b38dd0c853bd2727219d5d35b83774d4459f6b9dfb5435446687eafc0a4",
+    "peertty-linux-amd64": "298384dfc9e7abbcbd3c6ed62ce9f808f3a68db32e8bcd1fa081666c441d9e2f",
+    "peertty-linux-arm64": "fd77bd874dced58064ef3e716dcc822a1923163261079adc77184c2037adbfb4",
+    "peertty-windows-amd64.exe": "441d51abe74c70e1e33f418fe9bd4cde493cbbc9f1fa8c9a33d3498ec05cfbc7",
+    "peertty-windows-arm64.exe": "b7e5986d7f8f538034728f278841208e683b73f1e2ab0be128442e058e548bc5"
+  },
+  "methods": {
+    "field": "Mac host with active VPN, Linux ARM64 controller on Lima user-v2 with the test account routed through WireGuard. Private peer traffic blocked throughout. The management channel transferred pairing materials only. No STUN or public address overrides on PeerTTY.",
+    "counts": "Only component 1 and passive TCP listeners counted. Public counters refer to the Mac IPv4 mappings. Benchmark means 198.18.0.0/15. Other means outside this range. The HTTPS and STUN socket traces are separate from the ICE counters.",
+    "cli": "A separate local SSH challenge to the loopback test instance must pass first. Null client_exit_at_check means OpenSSH was still waiting when host negotiation expired. The test process was then stopped.",
+    "menu": "Text menus over pipes, separate temporary state directories, clipboard disabled, fresh pairing, three minute grant, loopback SSH. Status sampled on both sides. Only the temporary grants were revoked.",
+    "limasample": "One interface at a time. Match the precise STUN IPv4 and port in the Lima user network process and classify the local IPv4. Count unique local ports per service, not polling hits.",
+    "paired_controls": "Two separate Linux VMs with different NAT networks, real local WireGuard default routes and per-test DNS responses pointing eth0 to a simulated WAN STUN observer. Default auto on both ends. Delay starts after signed answer creation. Elapsed time includes command execution and process exit. No public Internet claim.",
+    "development": "Intermediate binaries have distinct hashes and are excluded from the two final preview trials. The first pilot predates reliable socket accounting. The timing comparison isolates the single-session ICE retry change."
+  },
+  "live": {
+    "cli": {
+      "start": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "version": "PeerTTY 0.6.5+multinic.preview.3",
+      "mac_sha256": "eb6f7b38dd0c853bd2727219d5d35b83774d4459f6b9dfb5435446687eafc0a4",
+      "linux_sha256": "fd77bd874dced58064ef3e716dcc822a1923163261079adc77184c2037adbfb4",
+      "local_ssh_check": true,
+      "mac_offer": {
+        "tcp6_host_en0": 2,
+        "tcp6_host_utun7": 1,
+        "udp6_host_en0": 2,
+        "udp6_host_utun7": 1,
+        "udp6_srflx_en0": 4,
+        "tcp4_host_en0": 1,
+        "tcp4_host_utun7": 1,
+        "udp4_host_en0": 1,
+        "udp4_host_utun7": 1,
+        "udp4_srflx_en0": 2
+      },
+      "private_probe_blocked": true,
+      "public_v4_peer_targets": 2,
+      "reply_seconds": 10.281,
+      "vm_answer": {
+        "udp4_host_eth0": 1,
+        "udp4_host_wgpt0": 1,
+        "tcp4_host_eth0": 1,
+        "tcp4_host_wgpt0": 1
+      },
+      "stun_request_counters": {
+        "eth0_3478_benchmark": 11,
+        "eth0_3478_other": 11,
+        "eth0_19302_benchmark": 11,
+        "eth0_19302_other": 11,
+        "wgpt0_3478_benchmark": 11,
+        "wgpt0_3478_other": 11,
+        "wgpt0_19302_benchmark": 11,
+        "wgpt0_19302_other": 11
+      },
+      "before_approval_packets": {
+        "private_out": 210,
+        "private_in": 0,
+        "phy_tx": 140,
+        "tun_tx": 170,
+        "phy_rx": 0,
+        "tun_rx": 0,
+        "public_phy_tx": 96,
+        "public_tun_tx": 96,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      },
+      "first_10s": {
+        "private_out": 208,
+        "private_in": 0,
+        "phy_tx": 102,
+        "tun_tx": 102,
+        "phy_rx": 0,
+        "tun_rx": 0,
+        "public_phy_tx": 102,
+        "public_tun_tx": 102,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      },
+      "seconds_after_approval": 60.022,
+      "mac_route": null,
+      "vm_route": null,
+      "observed_ssh_identity": false,
+      "verified_echo": false,
+      "challenge_bytes": 0,
+      "host_exit": 1,
+      "client_exit_at_check": null,
+      "ssh_logins_after_control": 0,
+      "ice_timeout": true,
+      "limactl_udp": {
+        "peer_utun7": {
+          "sockets": 4,
+          "rx": 0,
+          "tx": 152320
+        }
+      },
+      "after_approval_packets": {
+        "private_out": 1212,
+        "private_in": 0,
+        "phy_tx": 600,
+        "tun_tx": 600,
+        "phy_rx": 0,
+        "tun_rx": 0,
+        "public_phy_tx": 600,
+        "public_tun_tx": 600,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      },
+      "end": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "cleaned": true
+    },
+    "menu": {
+      "start": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "version": "PeerTTY 0.6.5+multinic.preview.3",
+      "mac_sha256": "eb6f7b38dd0c853bd2727219d5d35b83774d4459f6b9dfb5435446687eafc0a4",
+      "linux_sha256": "fd77bd874dced58064ef3e716dcc822a1923163261079adc77184c2037adbfb4",
+      "local_ssh_check": true,
+      "mac_offer": {
+        "udp4_host_en0": 1,
+        "udp4_host_utun7": 1,
+        "udp4_srflx_en0": 2,
+        "tcp4_host_en0": 1,
+        "tcp4_host_utun7": 1,
+        "udp6_host_en0": 2,
+        "udp6_host_utun7": 1,
+        "udp6_srflx_en0": 4,
+        "tcp6_host_en0": 2,
+        "tcp6_host_utun7": 1
+      },
+      "control_notice": "等待直连 · 已批准则无需重复操作",
+      "grant_matches": true,
+      "vm_answer": {
+        "udp4_host_eth0": 1,
+        "udp4_host_wgpt0": 1,
+        "tcp4_host_eth0": 1,
+        "tcp4_host_wgpt0": 1
+      },
+      "stun_request_counters": {
+        "eth0_3478_benchmark": 11,
+        "eth0_3478_other": 11,
+        "eth0_19302_benchmark": 11,
+        "eth0_19302_other": 11,
+        "wgpt0_3478_benchmark": 11,
+        "wgpt0_3478_other": 11,
+        "wgpt0_19302_benchmark": 11,
+        "wgpt0_19302_other": 11
+      },
+      "approved": true,
+      "initial": {
+        "elapsed_s": 0.264,
+        "mac": {
+          "phase": "建立直连",
+          "zero_sessions": true,
+          "actual_route": false,
+          "note_60s": false,
+          "keeps_waiting": false
+        },
+        "vm": {
+          "phase": "等待直连",
+          "zero_sessions": true,
+          "actual_route": false,
+          "note_60s": false,
+          "keeps_waiting": false
+        },
+        "public_deltas": {
+          "private_out": 4,
+          "public_phy_tx": 2,
+          "public_tun_tx": 2,
+          "public_phy_rx": 0,
+          "public_tun_rx": 0
+        }
+      },
+      "notice_s": 60.293,
+      "at_notice": {
+        "elapsed_s": 60.452,
+        "mac": {
+          "phase": "建立直连",
+          "zero_sessions": true,
+          "actual_route": false,
+          "note_60s": true,
+          "keeps_waiting": true
+        },
+        "vm": {
+          "phase": "等待直连",
+          "zero_sessions": true,
+          "actual_route": false,
+          "note_60s": false,
+          "keeps_waiting": false
+        },
+        "public_deltas": {
+          "private_out": 340,
+          "public_phy_tx": 164,
+          "public_tun_tx": 164,
+          "public_phy_rx": 0,
+          "public_tun_rx": 0
+        }
+      },
+      "late": {
+        "elapsed_s": 66.596,
+        "mac": {
+          "phase": "建立直连",
+          "zero_sessions": true,
+          "actual_route": false,
+          "note_60s": true,
+          "keeps_waiting": true
+        },
+        "vm": {
+          "phase": "等待直连",
+          "zero_sessions": true,
+          "actual_route": false,
+          "note_60s": false,
+          "keeps_waiting": false
+        },
+        "public_deltas": {
+          "private_out": 360,
+          "public_phy_tx": 174,
+          "public_tun_tx": 174,
+          "public_phy_rx": 0,
+          "public_tun_rx": 0
+        }
+      },
+      "limactl_udp": {
+        "peer_utun7": {
+          "sockets": 6,
+          "rx": 0,
+          "tx": 52843
+        }
+      },
+      "ssh_logins_after_control": 0,
+      "vm_no_repeat_prompt": true,
+      "host_note_seen": true,
+      "vm_revoked": true,
+      "mac_revoked": true,
+      "end": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "cleaned": true
+    },
+    "doctor_mac": {
+      "sha256": "eb6f7b38dd0c853bd2727219d5d35b83774d4459f6b9dfb5435446687eafc0a4",
+      "default_v4": "utun7",
+      "default_v6": "utun7",
+      "local_interfaces": {
+        "en0-v4-non-global": 1,
+        "en0-v6-global": 2,
+        "en0-v6-global-deprecated": 6,
+        "utun7-v4-non-global": 1,
+        "utun7-v6-non-global": 1
+      },
+      "s": 9.323,
+      "exit": 0,
+      "stdout": [
+        "STUN 设置来源 · 默认设置",
+        "网络自检 · STUN stun:stun.cloudflare.com:3478, stun:stun.l.google.com:19302",
+        "UDP 接口 IPv4 2、IPv6 3，TCP 监听候选 5，UDP 映射候选 6",
+        "STUN 请求源网卡与目标地址类型 · en0（198.18.0.0/15、IPv6、公网 IPv4），utun7（198.18.0.0/15、IPv6）",
+        "取得 STUN 映射的网卡 · en0（IPv4 2、IPv6 4）",
+        "同一源端口复测 · en0 映射端口随目的地变化",
+        "  STUN stun.cloudflare.com:3478 · 超时未响应",
+        "  STUN stun.l.google.com:19302 · 超时未响应",
+        "NAT 类型（系统默认 IPv4 出口）· 所有 STUN 服务器都未响应。出站 UDP 可能被封锁，或这些地址在当前网络不可达。",
+        "路由器 UPnP · 未发现（仅使用 STUN / ICE 直连）",
+        "已取得 STUN 映射，但端口随目的地变化。如果对端也在严格 NAT 后，直连可能失败。"
+      ],
+      "upnp_found": false
+    },
+    "doctor_linux": [
+      {
+        "sha256": "81c70bdc87c5369c3858c91d6008407600535f49713f383cf135926b25e2fe3b",
+        "version": "PeerTTY 0.6.5+multinic.preview.2",
+        "s": 8.887,
+        "exit": 1,
+        "stdout": [
+          "STUN 设置来源 · 默认设置",
+          "网络自检 · STUN stun:stun.cloudflare.com:3478, stun:stun.l.google.com:19302",
+          "UDP 接口 IPv4 2、IPv6 0，TCP 监听候选 2，UDP 映射候选 0",
+          "  STUN stun.cloudflare.com:3478 · 超时未响应",
+          "  STUN stun.l.google.com:19302 · 超时未响应",
+          "NAT 类型（系统默认 IPv4 出口）· 所有 STUN 服务器都未响应。出站 UDP 可能被封锁，或这些地址在当前网络不可达。",
+          "路由器 UPnP · 未发现（仅使用 STUN / ICE 直连）",
+          "未取得 STUN 映射。请检查 STUN 地址、DNS 和出站 UDP，或换用所在网络可达的 STUN。"
+        ],
+        "resolved_queries": 0,
+        "denied_init_ns": 1,
+        "ifindex_success": {
+          "eth0": 0,
+          "wgpt0": 0
+        },
+        "https_dns_connections": 0,
+        "synthetic_3478_syscalls": 28,
+        "synthetic_19302_syscalls": 28,
+        "public_3478_syscalls": 0,
+        "public_19302_syscalls": 0
+      },
+      {
+        "sha256": "fd77bd874dced58064ef3e716dcc822a1923163261079adc77184c2037adbfb4",
+        "version": "PeerTTY 0.6.5+multinic.preview.3",
+        "s": 10.217,
+        "exit": 1,
+        "stdout": [
+          "STUN 设置来源 · 默认设置",
+          "网络自检 · STUN stun:stun.cloudflare.com:3478, stun:stun.l.google.com:19302",
+          "UDP 接口 IPv4 2、IPv6 0，TCP 监听候选 2，UDP 映射候选 0",
+          "STUN 请求源网卡与目标地址类型 · eth0（198.18.0.0/15、公网 IPv4），wgpt0（198.18.0.0/15、公网 IPv4）",
+          "  STUN stun.cloudflare.com:3478 · 超时未响应",
+          "  STUN stun.l.google.com:19302 · 超时未响应",
+          "NAT 类型（系统默认 IPv4 出口）· 所有 STUN 服务器都未响应。出站 UDP 可能被封锁，或这些地址在当前网络不可达。",
+          "路由器 UPnP · 未发现（仅使用 STUN / ICE 直连）",
+          "未取得 STUN 映射。请检查 STUN 地址、DNS 和出站 UDP，或换用所在网络可达的 STUN。",
+          "已发出请求，尚未收到有效映射。虚拟机的多张网卡可能共用宿主机的同一个出口。"
+        ],
+        "resolved_queries": 4,
+        "denied_init_ns": 0,
+        "ifindex_success": {
+          "eth0": 5,
+          "wgpt0": 5
+        },
+        "https_dns_connections": 2,
+        "synthetic_3478_syscalls": 28,
+        "synthetic_19302_syscalls": 28,
+        "public_3478_syscalls": 22,
+        "public_19302_syscalls": 22
+      }
+    ],
+    "independent_probes": {
+      "mac": {
+        "stun": {
+          "en0/cf": {
+            "sent": 1,
+            "received": 1,
+            "pinned": true,
+            "mapping": "global"
+          },
+          "en0/google": {
+            "sent": 1,
+            "received": 1,
+            "pinned": true,
+            "mapping": "global"
+          },
+          "utun7/cf": {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          },
+          "utun7/google": {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          }
+        },
+        "https": {
+          "default": "same-as-mac-default"
+        },
+        "system_dns": {
+          "cf": "synthetic-range",
+          "google": "synthetic-range"
+        }
+      },
+      "vm": {
+        "stun": {
+          "eth0/cf": {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          },
+          "eth0/google": {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          },
+          "wgpt0/cf": {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          },
+          "wgpt0/google": {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          }
+        },
+        "https": {
+          "default": "same-as-mac-default",
+          "eth0": "same-as-mac-default",
+          "wgpt0": "same-as-mac-default"
+        },
+        "system_dns": {
+          "cf": "synthetic-range",
+          "google": "synthetic-range"
+        }
+      }
+    },
+    "lima_stun": {
+      "eth0": {
+        "vm": [
+          {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          },
+          {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          }
+        ],
+        "matched_lima_stun": {
+          "samples": 16786,
+          "udp_observations": 77374,
+          "3478": {
+            "matches": 6,
+            "refusal_observations": 1,
+            "distinct_ports_utun7": 3,
+            "distinct_ports_en0": 0,
+            "distinct_ports_other": 0
+          },
+          "19302": {
+            "matches": 6,
+            "refusal_observations": 0,
+            "distinct_ports_utun7": 3,
+            "distinct_ports_en0": 0,
+            "distinct_ports_other": 0
+          }
+        }
+      },
+      "wgpt0": {
+        "vm": [
+          {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          },
+          {
+            "sent": 3,
+            "received": 0,
+            "pinned": true
+          }
+        ],
+        "matched_lima_stun": {
+          "samples": 16990,
+          "udp_observations": 84958,
+          "3478": {
+            "matches": 3,
+            "refusal_observations": 0,
+            "distinct_ports_utun7": 3,
+            "distinct_ports_en0": 0,
+            "distinct_ports_other": 0
+          },
+          "19302": {
+            "matches": 3,
+            "refusal_observations": 0,
+            "distinct_ports_utun7": 3,
+            "distinct_ports_en0": 0,
+            "distinct_ports_other": 0
+          }
+        }
+      }
+    },
+    "connected_udp": {
+      "mac": {
+        "default/cf": {
+          "sent": 1,
+          "answered": false,
+          "stage": "read",
+          "interface": "utun7",
+          "errno": "ECONNREFUSED",
+          "ms": 18
+        },
+        "default/google": {
+          "sent": 1,
+          "answered": false,
+          "stage": "read",
+          "interface": "utun7",
+          "errno": "ECONNREFUSED",
+          "ms": 20
+        },
+        "utun7/cf": {
+          "sent": 1,
+          "answered": false,
+          "stage": "read",
+          "interface": "utun7",
+          "errno": "ECONNREFUSED",
+          "ms": 28
+        },
+        "utun7/google": {
+          "sent": 1,
+          "answered": false,
+          "stage": "read",
+          "interface": "utun7",
+          "errno": "ECONNREFUSED",
+          "ms": 15
+        },
+        "en0/cf": {
+          "sent": 1,
+          "answered": true,
+          "stage": "reply",
+          "interface": "en0",
+          "ms": 291
+        },
+        "en0/google": {
+          "sent": 1,
+          "answered": true,
+          "stage": "reply",
+          "interface": "en0",
+          "ms": 151
+        }
+      },
+      "vm": {
+        "default/cf": {
+          "sent": 2,
+          "answered": false,
+          "stage": "timeout",
+          "interface": "wgpt0",
+          "ms": 2618
+        },
+        "default/google": {
+          "sent": 2,
+          "answered": false,
+          "stage": "timeout",
+          "interface": "wgpt0",
+          "ms": 2617
+        },
+        "eth0/cf": {
+          "sent": 2,
+          "answered": false,
+          "stage": "timeout",
+          "interface": "eth0",
+          "ms": 2616
+        },
+        "eth0/google": {
+          "sent": 2,
+          "answered": false,
+          "stage": "timeout",
+          "interface": "eth0",
+          "ms": 2614
+        },
+        "wgpt0/cf": {
+          "sent": 2,
+          "answered": false,
+          "stage": "timeout",
+          "interface": "wgpt0",
+          "ms": 2613
+        },
+        "wgpt0/google": {
+          "sent": 2,
+          "answered": false,
+          "stage": "timeout",
+          "interface": "wgpt0",
+          "ms": 2619
+        }
+      }
+    },
+    "wifi_same_port": {
+      "en0_a": 2,
+      "en0_b": 2,
+      "same_mapping_two_providers": [
+        false,
+        false
+      ],
+      "same_public_ip": true,
+      "same_ip_between_providers": [
+        true,
+        true
+      ],
+      "same_port_between_providers": [
+        false,
+        false
+      ],
+      "same_endpoint_recheck": [
+        true,
+        true
+      ],
+      "sent_each": 5,
+      "received": {
+        "en0_A_receives_B": 0,
+        "en0_B_receives_A": 0,
+        "en0_receives_VPN": 0
+      }
+    }
+  },
+  "controlled": {
+    "old_preview": {
+      "start": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "binary": "81c70bdc87c5369c3858c91d6008407600535f49713f383cf135926b25e2fe3b",
+      "offer": {
+        "eth0/host": 1,
+        "ptvpn0/host": 1
+      },
+      "answer": {
+        "eth0/host": 1,
+        "ptvpn0/host": 1
+      },
+      "hold_s": 12.001,
+      "host_exit": 1,
+      "after_approval_s": 59.102,
+      "ssh_ok": false,
+      "bytes_verified": 0,
+      "engineer": {
+        "route": null,
+        "ice_timeout": false,
+        "dns": {
+          "default stun.cloudflare.com": 2,
+          "default stun.l.google.com": 2
+        }
+      },
+      "device": {
+        "route": null,
+        "ice_timeout": true,
+        "dns": {
+          "default stun.cloudflare.com": 2,
+          "default stun.l.google.com": 2
+        }
+      },
+      "end": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "cleaned": true
+    },
+    "final_preview": [
+      {
+        "start": {
+          "mac": "utun7",
+          "vm": "wgpt0",
+          "tunnel_ping": true,
+          "lan_block": true
+        },
+        "binary": "fd77bd874dced58064ef3e716dcc822a1923163261079adc77184c2037adbfb4",
+        "offer": {
+          "eth0/host": 1,
+          "ptvpn0/host": 1,
+          "eth0/srflx": 1
+        },
+        "answer": {
+          "eth0/host": 1,
+          "ptvpn0/host": 1,
+          "eth0/srflx": 1
+        },
+        "hold_s": 12.002,
+        "host_exit": 0,
+        "after_approval_s": 25.507,
+        "client_exit": 0,
+        "ssh_ok": true,
+        "bytes_verified": 4096,
+        "engineer": {
+          "route": "udp srflx/srflx · eth0",
+          "ice_timeout": false,
+          "dns": {
+            "link eth0 stun.l.google.com": 1,
+            "link eth0 stun.cloudflare.com": 1,
+            "default stun.cloudflare.com": 3,
+            "link ptvpn0 stun.cloudflare.com": 1,
+            "default stun.l.google.com": 3,
+            "link ptvpn0 stun.l.google.com": 1
+          }
+        },
+        "device": {
+          "route": "udp srflx/srflx · eth0",
+          "ice_timeout": false,
+          "dns": {
+            "link eth0 stun.cloudflare.com": 1,
+            "default stun.cloudflare.com": 3,
+            "link ptvpn0 stun.cloudflare.com": 1,
+            "link eth0 stun.l.google.com": 1,
+            "default stun.l.google.com": 3,
+            "link ptvpn0 stun.l.google.com": 1
+          }
+        },
+        "end": {
+          "mac": "utun7",
+          "vm": "wgpt0",
+          "tunnel_ping": true,
+          "lan_block": true
+        },
+        "cleaned": true
+      },
+      {
+        "start": {
+          "mac": "utun7",
+          "vm": "wgpt0",
+          "tunnel_ping": true,
+          "lan_block": true
+        },
+        "binary": "fd77bd874dced58064ef3e716dcc822a1923163261079adc77184c2037adbfb4",
+        "offer": {
+          "eth0/host": 1,
+          "ptvpn0/host": 1,
+          "eth0/srflx": 1
+        },
+        "answer": {
+          "eth0/host": 1,
+          "ptvpn0/host": 1,
+          "eth0/srflx": 1
+        },
+        "hold_s": 20.01,
+        "host_exit": 0,
+        "after_approval_s": 29.578,
+        "client_exit": 0,
+        "ssh_ok": true,
+        "bytes_verified": 4096,
+        "engineer": {
+          "route": "udp srflx/srflx · eth0",
+          "ice_timeout": false,
+          "dns": {
+            "link eth0 stun.l.google.com": 1,
+            "link ptvpn0 stun.l.google.com": 1,
+            "default stun.l.google.com": 3,
+            "link eth0 stun.cloudflare.com": 1,
+            "default stun.cloudflare.com": 3,
+            "link ptvpn0 stun.cloudflare.com": 1
+          }
+        },
+        "device": {
+          "route": "udp srflx/srflx · eth0",
+          "ice_timeout": false,
+          "dns": {
+            "link ptvpn0 stun.l.google.com": 1,
+            "link eth0 stun.cloudflare.com": 1,
+            "default stun.cloudflare.com": 3,
+            "link ptvpn0 stun.cloudflare.com": 1,
+            "link eth0 stun.l.google.com": 1,
+            "default stun.l.google.com": 3
+          }
+        },
+        "end": {
+          "mac": "utun7",
+          "vm": "wgpt0",
+          "tunnel_ping": true,
+          "lan_block": true
+        },
+        "cleaned": true
+      }
+    ]
+  },
+  "development": {
+    "pilot": {
+      "mac_sha256": "fbe47441b0ed6277b80305f131696d886543980b3d7070766ec070ac6091deb1",
+      "linux_sha256": "6fecb4546544f2b22db689d9d6dbbff069495988e634c7bf255c32725943efe9",
+      "seconds_after_approval": 60.033,
+      "ice_timeout": true,
+      "ssh_logins_after_control": 0,
+      "verified_echo": false,
+      "cleaned": true
+    },
+    "before_retry_fix": {
+      "mac_sha256": "fbe47441b0ed6277b80305f131696d886543980b3d7070766ec070ac6091deb1",
+      "linux_sha256": "6fecb4546544f2b22db689d9d6dbbff069495988e634c7bf255c32725943efe9",
+      "seconds_after_approval": 60.052,
+      "ice_timeout": true,
+      "ssh_logins_after_control": 0,
+      "verified_echo": false,
+      "cleaned": true,
+      "reply_seconds": 10.829,
+      "public_v4_peer_targets": 2,
+      "limactl_udp": {
+        "peer_utun7": {
+          "sockets": 4,
+          "rx": 0,
+          "tx": 14784
+        }
+      },
+      "before_approval_packets": {
+        "public_phy_tx": 66,
+        "public_tun_tx": 66,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      },
+      "first_10s": {
+        "public_phy_tx": 0,
+        "public_tun_tx": 0,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      },
+      "after_approval_packets": {
+        "public_phy_tx": 0,
+        "public_tun_tx": 0,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      }
+    },
+    "after_retry_fix": {
+      "mac_sha256": "024682e7bfe5d8fa8a5019c64f647c8f1d5d3ee240d397141369cf212c8eb1d4",
+      "linux_sha256": "fe14b5cbc5c7631254d7c6d3b98e7a3244a4c26f927e3a44a38bf2e84b51def1",
+      "seconds_after_approval": 60.019,
+      "ice_timeout": true,
+      "ssh_logins_after_control": 0,
+      "verified_echo": false,
+      "cleaned": true,
+      "reply_seconds": 10.472,
+      "public_v4_peer_targets": 2,
+      "limactl_udp": {
+        "peer_utun7": {
+          "sockets": 4,
+          "rx": 0,
+          "tx": 150976
+        }
+      },
+      "before_approval_packets": {
+        "public_phy_tx": 96,
+        "public_tun_tx": 96,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      },
+      "first_10s": {
+        "public_phy_tx": 98,
+        "public_tun_tx": 98,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      },
+      "after_approval_packets": {
+        "public_phy_tx": 586,
+        "public_tun_tx": 586,
+        "public_phy_rx": 0,
+        "public_tun_rx": 0
+      }
+    },
+    "controlled_intermediate": {
+      "start": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "binary": "7aedc310e9f9ac8f315a8447895f1778a93c67d26813a9062bb9a982d41a5f77",
+      "offer": {
+        "eth0/host": 1,
+        "ptvpn0/host": 1,
+        "eth0/srflx": 1
+      },
+      "answer": {
+        "eth0/host": 1,
+        "ptvpn0/host": 1,
+        "eth0/srflx": 1
+      },
+      "hold_s": 12.007,
+      "host_exit": 0,
+      "after_approval_s": 21.973,
+      "client_exit": 0,
+      "ssh_ok": true,
+      "bytes_verified": 4096,
+      "engineer": {
+        "route": "udp srflx/srflx · eth0",
+        "ice_timeout": false,
+        "dns": {
+          "default stun.l.google.com": 3,
+          "link ptvpn0 stun.l.google.com": 1,
+          "default stun.cloudflare.com": 3,
+          "link eth0 stun.cloudflare.com": 1,
+          "link ptvpn0 stun.cloudflare.com": 1,
+          "link eth0 stun.l.google.com": 1
+        }
+      },
+      "device": {
+        "route": "udp srflx/srflx · eth0",
+        "ice_timeout": false,
+        "dns": {
+          "link eth0 stun.cloudflare.com": 1,
+          "default stun.cloudflare.com": 3,
+          "link ptvpn0 stun.cloudflare.com": 1,
+          "link eth0 stun.l.google.com": 1,
+          "default stun.l.google.com": 3,
+          "link ptvpn0 stun.l.google.com": 1
+        }
+      },
+      "end": {
+        "mac": "utun7",
+        "vm": "wgpt0",
+        "tunnel_ping": true,
+        "lan_block": true
+      },
+      "cleaned": true
+    }
+  },
+  "checks": {
+    "mac_product_s": {
+      "peertty/cmd/peertty": 4.608,
+      "peertty/internal/active": 6.419,
+      "peertty/internal/bridge": 0.459,
+      "peertty/internal/console": 11.125,
+      "peertty/internal/filelock": 0.356,
+      "peertty/internal/grant": 0.626,
+      "peertty/internal/identitystate": 2.446,
+      "peertty/internal/localssh": 1.021,
+      "peertty/internal/session": 3.218,
+      "peertty/internal/transport": 30.92
+    },
+    "mac_race_s": {
+      "peertty/cmd/peertty": 16.963,
+      "peertty/internal/active": 8.766,
+      "peertty/internal/bridge": 1.504,
+      "peertty/internal/console": 12.401,
+      "peertty/internal/filelock": 1.397,
+      "peertty/internal/grant": 1.7,
+      "peertty/internal/identitystate": 3.713,
+      "peertty/internal/localssh": 14.469,
+      "peertty/internal/session": 5.228,
+      "peertty/internal/transport": 37.263
+    },
+    "linux_native": {
+      "hash": "f12b778c728dde13ebb8bcaa262298a21ba0954ec41dcb15f83efd6b8f7a4664",
+      "current": {
+        "exit": 0,
+        "tests": [
+          "TestGrantUsesFasterInterfaceAndSurvivesItsRemoval",
+          "TestWildcardUDPReportsActualReceivingInterface",
+          "TestStandbyRequiresFreshProofOnADifferentInterface",
+          "TestDiagnosticRechecksTheSamePortOnConfirmedPaths",
+          "TestProviderSupplementOnlyForBuiltInSyntheticNames",
+          "TestProviderAddressValidation",
+          "TestSTUNWriteSummaryDoesNotClaimAReply",
+          "TestScopedLinuxNamespace",
+          "TestResolvedLinkLookup",
+          "TestLinuxCandidateBinding",
+          "TestAutomaticSTUNScopesFollowEachSystemResolver",
+          "TestSTUNComparesWithTheDefaultGatherer",
+          "TestScopedDiscoveryUsesOnlyItsOwnInterface",
+          "TestSTUNTriesBothInterfacesWhileOneExitDropsUDP",
+          "TestSingleSessionStillChecksAfterDelayedApproval"
+        ],
+        "skips": []
+      },
+      "isolated": {
+        "exit": 0,
+        "tests": [
+          "TestGrantUsesFasterInterfaceAndSurvivesItsRemoval",
+          "TestWildcardUDPReportsActualReceivingInterface",
+          "TestStandbyRequiresFreshProofOnADifferentInterface",
+          "TestDiagnosticRechecksTheSamePortOnConfirmedPaths",
+          "TestProviderSupplementOnlyForBuiltInSyntheticNames",
+          "TestProviderAddressValidation",
+          "TestSTUNWriteSummaryDoesNotClaimAReply",
+          "TestScopedLinuxNamespace",
+          "TestResolvedLinkLookup",
+          "TestLinuxCandidateBinding",
+          "TestAutomaticSTUNScopesFollowEachSystemResolver",
+          "TestSTUNComparesWithTheDefaultGatherer",
+          "TestScopedDiscoveryUsesOnlyItsOwnInterface",
+          "TestSTUNTriesBothInterfacesWhileOneExitDropsUDP",
+          "TestSingleSessionStillChecksAfterDelayedApproval"
+        ],
+        "skips": []
+      }
+    },
+    "unrelated_go_test_all_failures": [
+      "peertty/research/wifi-cellular-sandboxes/fixture",
+      "peertty/research/wifi-cellular-sandboxes/heartbeat-direct-20261206/experiment",
+      "peertty/research/wifi-cellular-sandboxes/revision-20261204/experiment"
+    ]
+  },
+  "end": {
+    "vpn_lan": {
+      "mac": "utun7",
+      "vm": "wgpt0",
+      "tunnel_ping": true,
+      "lan_block": true
+    },
+    "vm": {
+      "eth0": {
+        "globalIPv4": 0,
+        "globalIPv6": 0,
+        "linkLocalIPv6": 1,
+        "up": true
+      },
+      "wgpt0": {
+        "globalIPv4": 0,
+        "globalIPv6": 0,
+        "linkLocalIPv6": 0,
+        "up": true
+      },
+      "v6_routes": [
+        "other",
+        "linklocal"
+      ],
+      "v6_default": 0,
+      "route_to_mac_en0_public_v6": [
+        "unreachable",
+        "unreachable"
+      ],
+      "no_target_test_process": true
+    },
+    "no_temp_table": true,
+    "vm_cleanup": {
+      "engineer": {
+        "links": [
+          "eth0",
+          "lo"
+        ],
+        "no_temp_rule": true,
+        "preserved_profile": true,
+        "temp_dirs": 0
+      },
+      "device": {
+        "links": [
+          "eth0",
+          "lo"
+        ],
+        "no_temp_rule": true,
+        "preserved_profile": true,
+        "temp_dirs": 0
+      }
+    },
+    "local_test_ssh_dirs": 0,
+    "installed_version": "PeerTTY 0.6.5"
+  }
+}

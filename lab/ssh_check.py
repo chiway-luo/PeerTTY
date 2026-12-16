@@ -72,7 +72,7 @@ def cleanup(role, directory):
     # Remove only the files this isolated SSH fixture can create.
     command(role, "sh", "-c",
             'state="$1/profile.peertty"; '
-            'rm -f -- "$1/session.offer" "$1/session.answer" "$1/code" "$1/peertty" '
+            'rm -f -- "$1/session.offer" "$1/session.answer" "$1/peertty" '
             '"$state/grant.lock" "$state/used-offers.json" "$state/used-offers.json.lock"; '
             'rmdir -- "$state" 2>/dev/null || true; rmdir -- "$1"',
             "lab", directory)
@@ -106,7 +106,7 @@ def check(mode, binary=None, force_stun=False, expected_protocol=None):
         logs = [stack.enter_context(tempfile.TemporaryFile(mode="w+t")) for _ in range(2)]
         host_args = [programs["device"], "host", "-key", dirs["device"] + "/profile",
                      "-offer", dirs["device"] + "/session.offer", "-ttl", "2m"]
-        proxy = [programs["engineer"], "connect", "-key", dirs["engineer"] + "/profile", "-code-file", dirs["engineer"] + "/code",
+        proxy = [programs["engineer"], "connect", "-key", dirs["engineer"] + "/profile",
                  "-offer", dirs["engineer"] + "/session.offer",
                  "-answer", dirs["engineer"] + "/session.answer"]
         stun = mode != "routed" or force_stun
@@ -117,16 +117,6 @@ def check(mode, binary=None, force_stun=False, expected_protocol=None):
                                     text=True, stdin=subprocess.PIPE, stdout=logs[0], stderr=logs[0])
             stack.callback(stop, host)
             exchange("device", "engineer", dirs, "session.offer")
-            for _ in range(100):
-                log = os.pread(logs[0].fileno(), 8192, 0).decode()
-                code = re.search(r"Pairing code \(deliver separately\): ([0-9A-F-]+)", log)
-                if code:
-                    break
-                time.sleep(0.05)
-            else:
-                raise RuntimeError("Host did not display the code for this offer")
-            command("engineer", "sh", "-c", 'umask 077; cat > "$1"', "lab", dirs["engineer"] + "/code",
-                    input=code[1])
             ssh = ["ssh", "-T", "-o", "ControlPath=none", "-o", "BatchMode=yes",
                    "-o", "ConnectTimeout=65", "-o", "IdentitiesOnly=yes",
                    "-o", "StrictHostKeyChecking=yes", "-o", "HostKeyAlias=peertty-device",
@@ -152,7 +142,7 @@ def check(mode, binary=None, force_stun=False, expected_protocol=None):
             for log in logs:
                 log.seek(0)
                 for line in log:
-                    if line.startswith(("Share ", "Return ", "To grant ", "Pairing code ")):
+                    if line.startswith(("Share ", "Return ", "Verify the host fingerprint ", "Pairing code ", "To grant ")):
                         continue
                     print(line.strip(), file=sys.stderr)
 
