@@ -1,17 +1,13 @@
 package builtinssh
 
 import (
-	"bytes"
-	"context"
 	"errors"
-	"os/exec"
 	"os/user"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
 )
 
@@ -53,11 +49,10 @@ $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`)
 }
 
 func TestWindowsPowerShellCommand(t *testing.T) {
-	system, err := windows.GetSystemDirectory()
+	a, err := Current()
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := Account{Shell: filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe")}
 	for _, tc := range []struct {
 		name, command, stdout, stderr string
 		status                        int
@@ -68,23 +63,29 @@ func TestWindowsPowerShellCommand(t *testing.T) {
 		{"native failure", "cmd.exe /d /c exit 7", "", "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
-			path, args := a.shellArgs(tc.command)
-			cmd := exec.CommandContext(ctx, path, args...)
-			configureCommand(cmd)
-			cmd.Dir = t.TempDir()
-			cmd.Env = a.environment()
-			cmd.Stdin = strings.NewReader("中文输入🌱\r\n")
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
-			out, err := cmd.Output()
-			var exit *exec.ExitError
-			if err != nil && !errors.As(err, &exit) {
+			// Use the server's stdin pipe and separate output readers. A
+			// standalone exec.Cmd would set up a different set of pipes.
+			a.Home = t.TempDir()
+			client, _, _ := connectTest(t, a, "")
+			session, err := client.NewSession()
+			if err != nil {
 				t.Fatal(err)
 			}
-			if cmd.ProcessState.ExitCode() != tc.status || string(out) != tc.stdout || stderr.String() != tc.stderr {
-				t.Fatalf("exit=%d stdout=%q stderr=%q", cmd.ProcessState.ExitCode(), out, stderr.String())
+			defer session.Close()
+			session.Stdin = strings.NewReader("中文输入🌱\r\n")
+			var stderr strings.Builder
+			session.Stderr = &stderr
+			out, err := session.Output(tc.command)
+			status := 0
+			if err != nil {
+				var exit *ssh.ExitError
+				if !errors.As(err, &exit) {
+					t.Fatalf("SSH command: %v stdout=%q stderr=%q", err, out, stderr.String())
+				}
+				status = exit.ExitStatus()
+			}
+			if status != tc.status || string(out) != tc.stdout || stderr.String() != tc.stderr {
+				t.Fatalf("exit=%d stdout=%q stderr=%q", status, out, stderr.String())
 			}
 		})
 	}
