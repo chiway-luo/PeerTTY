@@ -68,8 +68,11 @@ func (a Account) shellArgs(command string) (string, []string) {
 }
 
 func (a Account) environment() []string {
+	// Let Windows PowerShell build its own module search path. An inherited
+	// PSModulePath can refer to another shell's modules or omit the inbox
+	// modules needed by commands such as Write-Output.
 	var env []string
-	for _, k := range []string{"SystemRoot", "SystemDrive", "WINDIR", "ComSpec", "Path", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA", "PUBLIC", "PSModulePath", "COMPUTERNAME", "PROCESSOR_ARCHITECTURE"} {
+	for _, k := range []string{"SystemRoot", "SystemDrive", "WINDIR", "ComSpec", "Path", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA", "PUBLIC", "COMPUTERNAME", "PROCESSOR_ARCHITECTURE"} {
 		if v := os.Getenv(k); v != "" {
 			env = append(env, k+"="+v)
 		}

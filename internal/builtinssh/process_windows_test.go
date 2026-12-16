@@ -92,6 +92,27 @@ func TestWindowsPowerShellLiveInput(t *testing.T) {
 	}
 }
 
+func TestWindowsPowerShellFindsBuiltinModules(t *testing.T) {
+	// The program launching PeerTTY may supply a path with no Windows
+	// PowerShell modules. The child still needs its own standard commands.
+	t.Setenv("PSModulePath", t.TempDir())
+	a, err := Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Home = t.TempDir()
+	client, _, _ := connectTest(t, a, "")
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	out, err := session.Output(`Write-Output (Get-Command Write-Output).ModuleName`)
+	if err != nil || strings.TrimSpace(string(out)) != "Microsoft.PowerShell.Utility" {
+		t.Fatalf("built-in module: got %q, %v", out, err)
+	}
+}
+
 func TestWindowsPowerShellCommand(t *testing.T) {
 	a, err := Current()
 	if err != nil {
