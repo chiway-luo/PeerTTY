@@ -101,6 +101,9 @@ func TestWindowsPowerShellCommand(t *testing.T) {
 		name, command, stdout, stderr string
 		status                        int
 	}{
+		{"redirected console", `param($msg = '中文输出'); [Console]::Out.WriteLine($msg); [Console]::WriteLine([Console]::ReadLine()); [Console]::Error.WriteLine('错误输出'); exit 37`,
+			"中文输出\r\n中文输入🌱\r\n", "错误输出\r\n", 37},
+		{"pipeline", `[Console]::WriteLine('ready'); Write-Output '管道输出'`, "ready\r\n管道输出\r\n", "", 0},
 		{"streams", `param($msg = '中文输出'); Write-Output $msg; [Console]::WriteLine([Console]::ReadLine()); [Console]::Error.WriteLine('错误输出'); exit 37`,
 			"中文输出\r\n中文输入🌱\r\n", "错误输出\r\n", 37},
 		{"native output", "cmd.exe /d /c echo 子进程", "子进程\r\n", "", 0},
