@@ -39,6 +39,9 @@ func ServeFiles(in, out *os.File) error {
 
 type runningTerminal struct {
 	master io.ReadWriteCloser
+	// ConPTY owns the master's pipes. Keep a separate reader alive until
+	// SSH has consumed the output buffered before and during console close.
+	output io.ReadCloser
 	resize func(size) error
 	wait   func() (*os.ProcessState, error)
 }
@@ -77,13 +80,19 @@ func interact(ctx context.Context, ch ssh.Channel, p *runningTerminal, resize <-
 			_, _ = p.master.Write([]byte{4})
 		}
 	}()
-	output := newOutputReader(p.master)
+	src := p.output
+	if src == nil {
+		src = p.master
+	} else {
+		defer src.Close()
+	}
+	output := newOutputReader(src)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-		if _, err := io.Copy(ch, output); err != nil && runtime.GOOS == "windows" {
+		if _, err := io.Copy(ch, output); err != nil && p.output != nil {
 			// Closing ConPTY can block until its final output has a reader.
-			_, _ = io.Copy(io.Discard, p.master)
+			_, _ = io.Copy(io.Discard, src)
 		}
 	}()
 	done := make(chan struct{})
@@ -101,7 +110,7 @@ func interact(ctx context.Context, ch ssh.Channel, p *runningTerminal, resize <-
 		case <-done:
 			// UNIX closes the slave at exit. ConPTY emits its last output on Close,
 			// while the reader is still draining the output pipe.
-			if runtime.GOOS == "windows" {
+			if p.output != nil {
 				_ = p.master.Close()
 			} else {
 				// A descendant may keep the slave open. Bound only that

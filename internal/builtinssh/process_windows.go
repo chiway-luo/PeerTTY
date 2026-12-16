@@ -85,8 +85,18 @@ func startTerminal(ctx context.Context, cmd *exec.Cmd, t terminal) (*runningTerm
 	if err != nil {
 		return nil, err
 	}
+	// pc.Close flushes the console and closes its read handle in one call.
+	// SSH may still be blocked on an earlier write when the child exits.
+	self := windows.CurrentProcess()
+	var read windows.Handle
+	if err := windows.DuplicateHandle(self, windows.Handle(pc.OutPipeReadFd()), self, &read, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+		pc.Close()
+		return nil, err
+	}
+	output := os.NewFile(uintptr(read), "conpty-output")
 	pid, handle, err := pc.Spawn(cmd.Path, cmd.Args, &syscall.ProcAttr{Dir: cmd.Dir, Env: cmd.Env})
 	if err != nil {
+		output.Close()
 		pc.Close()
 		return nil, err
 	}
@@ -94,10 +104,11 @@ func startTerminal(ctx context.Context, cmd *exec.Cmd, t terminal) (*runningTerm
 	proc, err := os.FindProcess(pid)
 	if err != nil {
 		_ = windows.TerminateProcess(windows.Handle(handle), 1)
+		output.Close()
 		pc.Close()
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = proc.Kill() })
-	return &runningTerminal{master: pc, resize: func(d size) error { return pc.Resize(int(d.Cols), int(d.Rows)) },
+	return &runningTerminal{master: pc, output: output, resize: func(d size) error { return pc.Resize(int(d.Cols), int(d.Rows)) },
 		wait: func() (*os.ProcessState, error) { defer stop(); return proc.Wait() }}, nil
 }
