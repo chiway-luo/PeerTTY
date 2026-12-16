@@ -1,7 +1,9 @@
 package builtinssh
 
 import (
+	"bufio"
 	"errors"
+	"io"
 	"os/user"
 	"strconv"
 	"strings"
@@ -45,6 +47,48 @@ func TestWindowsBuiltinHostKeepsProcessPrivileges(t *testing.T) {
 $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`)
 	if err != nil || !strings.EqualFold(strings.TrimSpace(string(b)), strconv.FormatBool(admin)) {
 		t.Fatalf("host administrator=%t, SSH PowerShell returned %q, %v", admin, b, err)
+	}
+}
+
+// A command can ask for a line before the client has sent any data.
+// Exercise that exchange independently of the pre-filled stdin case.
+func TestWindowsPowerShellLiveInput(t *testing.T) {
+	a, err := Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Home = t.TempDir()
+	client, _, _ := connectTest(t, a, "")
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	in, err := session.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := session.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Start(`[Console]::WriteLine('ready'); [Console]::WriteLine([Console]::ReadLine())`); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(out)
+	if line, err := r.ReadString('\n'); err != nil || line != "ready\r\n" {
+		t.Fatalf("before input: got %q, %v", line, err)
+	}
+	const input = "中文输入🌱\r\n"
+	if _, err := io.WriteString(in, input); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := r.ReadString('\n'); err != nil || line != input {
+		t.Fatalf("before stdin EOF: got %q, %v", line, err)
+	}
+	_ = in.Close()
+	if err := session.Wait(); err != nil {
+		t.Fatal(err)
 	}
 }
 
