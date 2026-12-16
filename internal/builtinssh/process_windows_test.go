@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -89,6 +90,21 @@ func TestWindowsPowerShellLiveInput(t *testing.T) {
 	_ = in.Close()
 	if err := session.Wait(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWindowsPowerShellModulePath(t *testing.T) {
+	a := Account{Shell: `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`}
+	builtin := filepath.Join(filepath.Dir(a.Shell), "Modules")
+	t.Setenv("ProgramFiles", `C:\Program Files`)
+	const shared = `C:\Program Files\WindowsPowerShell\Modules`
+	t.Setenv("PSModulePath", "")
+	if got := a.modulePath(); got != builtin+";"+shared {
+		t.Fatalf("default module path %q", got)
+	}
+	t.Setenv("PSModulePath", `D:\tools;`+shared+";"+strings.ToLower(builtin)+`\;D:\other`)
+	if got := a.modulePath(); got != builtin+`;D:\tools;`+shared+`;D:\other` {
+		t.Fatalf("inherited module path %q", got)
 	}
 }
 

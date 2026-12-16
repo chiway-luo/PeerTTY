@@ -67,11 +67,35 @@ func (a Account) shellArgs(command string) (string, []string) {
 	return a.Shell, args
 }
 
+// Search the modules shipped with the selected Windows PowerShell first.
+// Otherwise a command like Write-Output may search every module installed
+// by the launcher before finding Microsoft.PowerShell.Utility.
+func (a Account) modulePath() string {
+	builtin := filepath.Join(filepath.Dir(a.Shell), "Modules")
+	paths := []string{builtin}
+	// Windows PowerShell inserts the shared directory before its own
+	// modules if the shared directory is absent. Include it explicitly.
+	var shared string
+	if dir := os.Getenv("ProgramFiles"); dir != "" {
+		shared = filepath.Join(dir, "WindowsPowerShell", "Modules")
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PSModulePath")) {
+		if dir == "" || strings.EqualFold(filepath.Clean(dir), builtin) {
+			continue
+		}
+		if strings.EqualFold(filepath.Clean(dir), shared) {
+			shared = ""
+		}
+		paths = append(paths, dir)
+	}
+	if shared != "" {
+		paths = append(paths, shared)
+	}
+	return strings.Join(paths, string(os.PathListSeparator))
+}
+
 func (a Account) environment() []string {
-	// Let Windows PowerShell build its own module search path. An inherited
-	// PSModulePath can refer to another shell's modules or omit the inbox
-	// modules needed by commands such as Write-Output.
-	var env []string
+	env := []string{"PSModulePath=" + a.modulePath()}
 	for _, k := range []string{"SystemRoot", "SystemDrive", "WINDIR", "ComSpec", "Path", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA", "PUBLIC", "COMPUTERNAME", "PROCESSOR_ARCHITECTURE"} {
 		if v := os.Getenv(k); v != "" {
 			env = append(env, k+"="+v)
